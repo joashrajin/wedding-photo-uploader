@@ -4,7 +4,7 @@ Tags: wedding, photo, upload, gallery, video
 Requires at least: 5.8
 Tested up to: 6.6
 Requires PHP: 7.4
-Stable tag: 1.2.0
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -64,7 +64,38 @@ Yes. The site admin (the *Notification Email* address in the plugin settings)
 receives an email when new media is uploaded for review. Notifications are batched
 so a guest uploading many files only triggers one email.
 
+= How do I block direct web access to pending uploads on Nginx? =
+
+Pending guest files live under `wp-content/uploads/wedding-photos/`. Apache sites
+get a deny rule via `.htaccess` when the plugin is activated. On **Nginx**, add
+a server block such as:
+
+`location ^~ /wp-content/uploads/wedding-photos/ { deny all; return 404; }`
+
+(Adjust the path if your uploads directory uses a custom `UPLOADS` constant.)
+
+= Does the plugin remove GPS/EXIF from every file? =
+
+**Photos:** common raster types (JPEG, PNG, GIF, WebP) are re-saved to drop
+metadata. **HEIC/HEIF** metadata is stripped when Imagick can read the format.
+If Imagick is missing or cannot read HEIC/HEIF, location and other EXIF may
+remain in the stored file.
+
+**Videos:** metadata (including location) is **not** stripped. Use a separate
+workflow or tool if you need video metadata removed before guests upload.
+
 == Changelog ==
+
+= 1.3.0 =
+* Security: pending guest uploads are stored in a protected directory, kept private,
+  and hidden from REST/Media Library until approved; admin preview uses an AJAX proxy.
+* Security: reject/delete remove attachments via wp_delete_attachment; approve
+  publishes files to the public upload tree for the gallery.
+* Security: stricter rate limits (30/min default), hourly/daily caps, IP-aware quotas,
+  optional event access code, honeypot, and lower default size limits.
+* Security: strip image EXIF/metadata on upload; server-verified MIME types for uploads.
+* Database: adds uploader_ip column for quota tracking.
+* See CHANGELOG.md for nginx/.htaccess notes and upgrading sites with legacy public pending files.
 
 = 1.2.0 =
 * New: email notification to the site admin when guests upload new media for
@@ -117,6 +148,12 @@ so a guest uploading many files only triggers one email.
   gallery display, email notifications, and upload progress tracking.
 
 == Upgrade Notice ==
+
+= 1.3.0 =
+Security update: guest uploads are private until approved. Database and directory
+updates run automatically on plugin load — no deactivate/reactivate needed. Pending
+media uploaded before this version may still be at old public URLs — review or migrate
+if needed.
 
 = 1.2.0 =
 Adds email notifications to the site admin when new media is uploaded. Safe drop-in update.

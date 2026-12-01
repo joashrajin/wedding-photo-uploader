@@ -3,7 +3,7 @@
  * Plugin Name: Wedding Photo Uploader
  * Plugin URI: https://github.com/joashrajin/wedding-photo-uploader
  * Description: A WordPress plugin that allows wedding guests to upload their photos and videos. Features include photo/video moderation, gallery display with filtering, and email notifications.
- * Version: 1.2.0
+ * Version: 1.3.0
  * Requires at least: 5.8
  * Requires PHP: 7.4
  * Author: Joash Rajin
@@ -32,7 +32,7 @@ if (!defined('WPINC')) {
 }
 
 // Plugin version
-define('WPU_VERSION', '1.2.0');
+define('WPU_VERSION', '1.3.0');
 
 // Plugin directory path and URL
 define('WPU_PLUGIN_DIR', plugin_dir_path(__FILE__));
@@ -57,6 +57,9 @@ function deactivate_wedding_photo_uploader() {
 register_activation_hook(__FILE__, 'activate_wedding_photo_uploader');
 register_deactivation_hook(__FILE__, 'deactivate_wedding_photo_uploader');
 
+require_once WPU_PLUGIN_DIR . 'includes/class-wpu-activator.php';
+add_action('plugins_loaded', array('WPU_Activator', 'maybe_upgrade'), 5);
+
 /**
  * The core plugin class that is used to define internationalization,
  * admin-specific hooks, and public-facing site hooks.
@@ -65,6 +68,7 @@ require_once WPU_PLUGIN_DIR . 'includes/class-wpu-loader.php';
 require_once WPU_PLUGIN_DIR . 'includes/class-wpu-i18n.php';
 require_once WPU_PLUGIN_DIR . 'includes/class-wpu-admin.php';
 require_once WPU_PLUGIN_DIR . 'includes/class-wpu-gallery.php';
+require_once WPU_PLUGIN_DIR . 'includes/class-wpu-security.php';
 require_once WPU_PLUGIN_DIR . 'includes/class-wpu-uploader.php';
 
 /**
@@ -90,66 +94,108 @@ if (!wpu_check_requirements()) {
 // cannot be changed at runtime anyway). Configure them at the server/host level
 // if large uploads require higher limits.
 
-// Check if an uploader has reached the maximum number of allowed files.
-if (!function_exists('wpu_check_uploader_limit')) {
-    function wpu_check_uploader_limit($uploader_name) {
-        global $wpdb;
-        $settings = get_option('wpu_settings', array());
-        $max_files = (is_array($settings) && isset($settings['max_files']))
-            ? absint($settings['max_files'])
-            : 200;
-        if ($max_files < 1) {
-            $max_files = 200;
+/**
+ * Client IP for rate limits and quotas (REMOTE_ADDR only; filterable).
+ *
+ * @return string
+ */
+function wpu_get_client_ip() {
+    if (empty($_SERVER['REMOTE_ADDR'])) {
+        return '';
+    }
+    $ip = sanitize_text_field(wp_unslash($_SERVER['REMOTE_ADDR']));
+    $ip = filter_var($ip, FILTER_VALIDATE_IP) ? $ip : '';
+    return apply_filters('wpu_client_ip', $ip);
+}
+
+/**
+ * Pseudonymous storage value for quota tracking (not reversible without site salts).
+ *
+ * @param string $ip Validated client IP from wpu_get_client_ip().
+ * @return string
+ */
+function wpu_hash_client_ip($ip) {
+    if ('' === $ip) {
+        return '';
+    }
+    return wp_hash($ip);
+}
+
+/**
+ * Whether the uploader may accept more files (per IP, per name, and per request batch).
+ *
+ * @param string $uploader_name     Guest name.
+ * @param string $uploader_ip_hash  wp_hash() of client IP (see wpu_hash_client_ip()).
+ * @param int    $files_count       Files in this request.
+ * @return bool
+ */
+function wpu_check_uploader_limit($uploader_name, $uploader_ip_hash = '', $files_count = 1) {
+    global $wpdb;
+    $settings = get_option('wpu_settings', array());
+    $max_files = (is_array($settings) && isset($settings['max_files']))
+        ? absint($settings['max_files'])
+        : 200;
+    if ($max_files < 1) {
+        $max_files = 200;
+    }
+    $files_count = max(1, absint($files_count));
+    $table_name = $wpdb->prefix . 'wedding_photos';
+
+    $name_count = (int) $wpdb->get_var($wpdb->prepare(
+        "SELECT COUNT(*) FROM $table_name WHERE uploader_name = %s",
+        $uploader_name
+    ));
+    if (($name_count + $files_count) > $max_files) {
+        return false;
+    }
+
+    if (!empty($uploader_ip_hash)) {
+        $ip_count = (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM $table_name WHERE uploader_ip = %s",
+            $uploader_ip_hash
+        ));
+        $ip_cap = (int) apply_filters('wpu_max_files_per_ip', $max_files, $uploader_ip_hash);
+        if ($ip_cap > 0 && ($ip_count + $files_count) > $ip_cap) {
+            return false;
         }
-        $table_name = $wpdb->prefix . 'wedding_photos';
-        $count = (int) $wpdb->get_var($wpdb->prepare(
-            "SELECT COUNT(*) FROM $table_name WHERE uploader_name = %s",
+
+        $pair_count = (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM $table_name WHERE uploader_ip = %s AND uploader_name = %s",
+            $uploader_ip_hash,
             $uploader_name
         ));
-        return $count < $max_files;
+        if (($pair_count + $files_count) > $max_files) {
+            return false;
+        }
     }
+
+    if (!empty($settings['global_max_uploads']) && absint($settings['global_max_uploads']) > 0) {
+        $global_cap = absint($settings['global_max_uploads']);
+        $total = (int) $wpdb->get_var("SELECT COUNT(*) FROM $table_name");
+        if (($total + $files_count) > $global_cap) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
-// Add filter to increase upload size limit in WordPress
-if (!function_exists('wpu_filter_upload_size_limit')) {
-    function wpu_filter_upload_size_limit($size) {
-        return 200 * 1024 * 1024; // 200MB in bytes
+/**
+ * Verify optional event access code (stored as password hash).
+ *
+ * @param string $submitted Code from guest form.
+ * @return bool
+ */
+function wpu_verify_event_access_code($submitted) {
+    $settings = get_option('wpu_settings', array());
+    if (empty($settings['access_code_enabled'])) {
+        return true;
     }
-    add_filter('upload_size_limit', 'wpu_filter_upload_size_limit', 20);
-}
-
-// Allow the media types this plugin supports. Merge into WordPress's existing
-// allowed types rather than replacing the whole map, so the plugin does not
-// silently disable other upload types (e.g. PDF) site-wide.
-if (!function_exists('wpu_upload_mimes')) {
-function wpu_upload_mimes($mimes) {
-    $wpu_mimes = array(
-        'heif|heic'    => 'image/heif',
-        'mp4'          => 'video/mp4',
-        'mov'          => 'video/quicktime',
-        'avi'          => 'video/x-msvideo',
-        'mkv'          => 'video/x-matroska',
-        'webm'         => 'video/webm'
-    );
-    return array_merge((array) $mimes, $wpu_mimes);
-}
-add_filter('upload_mimes', 'wpu_upload_mimes', 10, 1);
-}
-
-// Additional security check for uploaded files
-if (!function_exists('wpu_check_file_type')) {
-function wpu_check_file_type($file, $filename, $mimes) {
-    if (empty($file['ext']) || empty($file['type'])) {
-        return $file;
+    if (empty($settings['access_code_hash'])) {
+        return false;
     }
-    
-    $valid_extensions = array('jpg', 'jpeg', 'png', 'heif', 'heic', 'mp4', 'mov', 'avi', 'mkv', 'webm');
-    
-    if (!in_array($file['ext'], $valid_extensions)) {
-        $file['error'] = 'Sorry, this file type is not permitted for security reasons.';
+    if ('' === (string) $submitted) {
+        return false;
     }
-    
-    return $file;
-}
-add_filter('wp_check_filetype_and_ext', 'wpu_check_file_type', 10, 3);
+    return wp_check_password($submitted, $settings['access_code_hash']);
 }

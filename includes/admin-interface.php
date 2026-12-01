@@ -100,70 +100,53 @@ if (isset($_POST['bulk_action']) && isset($_POST['bulk_nonce'])) {
             
             switch ($bulk_action) {
                 case 'approve':
-                    $result = $wpdb->update(
-                        $table_name,
-                        array('status' => 'approved'),
-                        array('id' => $photo_id),
-                        array('%s'),
-                        array('%d')
-                    );
-                    if ($result !== false && $result > 0) {
-                        $updated_count++;
-                    } else {
-                        $error_count++;
-                    }
-                    break;
-                    
-                case 'reject':
-                    $result = $wpdb->update(
-                        $table_name,
-                        array('status' => 'rejected'),
-                        array('id' => $photo_id),
-                        array('%s'),
-                        array('%d')
-                    );
-                    if ($result !== false && $result > 0) {
-                        $updated_count++;
-                    } else {
-                        $error_count++;
-                    }
-                    break;
-                    
-                case 'delete':
-                    // Get file path before deleting
                     $photo = $wpdb->get_row($wpdb->prepare(
-                        "SELECT * FROM {$wpdb->prefix}wedding_photos WHERE id = %d",
+                        "SELECT image_id FROM {$wpdb->prefix}wedding_photos WHERE id = %d",
                         $photo_id
                     ));
-                    
                     if ($photo) {
-                        // Use WordPress upload directory for better security
-                        $upload_dir = wp_upload_dir();
-                        if (is_array($upload_dir) && isset($upload_dir['basedir'])) {
-                            $file_path = $upload_dir['basedir'] . '/wedding-photos/' . sanitize_file_name($photo->filename);
-                            
-                            // Verify file is within expected directory to prevent directory traversal
-                            $real_path = realpath($file_path);
-                            $expected_dir = realpath($upload_dir['basedir'] . '/wedding-photos/');
-                            
-                            if ($real_path && $expected_dir && strpos($real_path, $expected_dir) === 0) {
-                                if (file_exists($file_path) && is_file($file_path)) {
-                                    wp_delete_file($file_path);
-                                }
-                            }
+                        if (!WPU_Security::publish_guest_attachment((int) $photo->image_id)) {
+                            $error_count++;
+                            continue;
                         }
-                        
-                        $result = $wpdb->delete(
+                        $result = $wpdb->update(
                             $table_name,
+                            array('status' => 'approved'),
                             array('id' => $photo_id),
+                            array('%s'),
                             array('%d')
                         );
-                        
-                        if ($result !== false && $result > 0) {
+                        if ($result !== false) {
                             $updated_count++;
                         } else {
                             $error_count++;
                         }
+                    } else {
+                        $error_count++;
+                    }
+                    break;
+
+                case 'reject':
+                    $photo = $wpdb->get_row($wpdb->prepare(
+                        "SELECT image_id FROM {$wpdb->prefix}wedding_photos WHERE id = %d",
+                        $photo_id
+                    ));
+                    if ($photo) {
+                        WPU_Security::delete_guest_attachment((int) $photo->image_id);
+                        $updated_count++;
+                    } else {
+                        $error_count++;
+                    }
+                    break;
+
+                case 'delete':
+                    $photo = $wpdb->get_row($wpdb->prepare(
+                        "SELECT image_id FROM {$wpdb->prefix}wedding_photos WHERE id = %d",
+                        $photo_id
+                    ));
+                    if ($photo) {
+                        WPU_Security::delete_guest_attachment((int) $photo->image_id);
+                        $updated_count++;
                     } else {
                         $error_count++;
                     }
@@ -392,8 +375,7 @@ if (isset($_POST['bulk_action']) && isset($_POST['bulk_nonce'])) {
                                     <?php 
                                     $file_type = isset($photo->file_type) ? $photo->file_type : 'photo';
                                     if ($file_type === 'video') {
-                                        // Handle video display
-                                        $video_url = wp_get_attachment_url($photo->image_id);
+                                        $video_url = WPU_Security::get_moderation_media_url($photo->image_id);
                                         if ($video_url):
                                     ?>
                                         <div class="wpu-video-preview">
@@ -405,20 +387,32 @@ if (isset($_POST['bulk_action']) && isset($_POST['bulk_nonce'])) {
                                     <?php 
                                         endif;
                                     } else {
-                                        // Handle photo display
-                                        $thumbnail = wp_get_attachment_image_src($photo->image_id, 'thumbnail');
-                                        $full_image = wp_get_attachment_image_src($photo->image_id, 'full');
-                                        if ($thumbnail && $full_image): 
-                                    ?>
-                                        <a href="javascript:void(0);" class="wpu-thumbnail-preview" data-full="<?php echo esc_url($full_image[0]); ?>">
-                                            <img src="<?php echo esc_url($thumbnail[0]); ?>" 
-                                                 width="100" 
-                                                 height="100" 
+                                        if (WPU_Security::is_protected_guest_attachment($photo->image_id)) {
+                                            $preview_url = WPU_Security::get_moderation_media_url($photo->image_id);
+                                            ?>
+                                        <a href="javascript:void(0);" class="wpu-thumbnail-preview" data-full="<?php echo esc_url($preview_url); ?>">
+                                            <img src="<?php echo esc_url($preview_url); ?>"
+                                                 width="100"
+                                                 height="100"
                                                  alt="<?php echo esc_attr(sprintf(__('Photo by %s', 'wedding-photo-uploader'), $photo->uploader_name)); ?>"
                                                  style="object-fit: cover;">
                                         </a>
-                                    <?php 
-                                        endif;
+                                            <?php
+                                        } else {
+                                            $thumbnail = wp_get_attachment_image_src($photo->image_id, 'thumbnail');
+                                            $full_image = wp_get_attachment_image_src($photo->image_id, 'full');
+                                            if ($thumbnail && $full_image) :
+                                                ?>
+                                        <a href="javascript:void(0);" class="wpu-thumbnail-preview" data-full="<?php echo esc_url($full_image[0]); ?>">
+                                            <img src="<?php echo esc_url($thumbnail[0]); ?>"
+                                                 width="100"
+                                                 height="100"
+                                                 alt="<?php echo esc_attr(sprintf(__('Photo by %s', 'wedding-photo-uploader'), $photo->uploader_name)); ?>"
+                                                 style="object-fit: cover;">
+                                        </a>
+                                                <?php
+                                            endif;
+                                        }
                                     }
                                     ?>
                                 </td>

@@ -125,26 +125,34 @@ class WPU_Admin {
         global $wpdb;
         $table_name = $wpdb->prefix . 'wedding_photos';
 
-        // Get the current status before updating
-        $current_status = $wpdb->get_var($wpdb->prepare(
-            "SELECT status FROM $table_name WHERE id = %d",
+        $row = $wpdb->get_row($wpdb->prepare(
+            "SELECT id, image_id, status FROM $table_name WHERE id = %d",
             $photo_id
         ));
+        if (!$row) {
+            wp_die(__('Item not found.', 'wedding-photo-uploader'));
+        }
 
-        // Only update if status is different
-        if ($current_status !== ($action === 'approve' ? 'approved' : 'rejected')) {
-            // Update photo status
-            $result = $wpdb->update(
-                $table_name,
-                array('status' => $action === 'approve' ? 'approved' : 'rejected'),
-                array('id' => $photo_id),
-                array('%s'),
-                array('%d')
-            );
+        $current_status = $row->status;
 
-            if ($result === false) {
-                wp_die(__('Database error occurred', 'wedding-photo-uploader'));
+        if ('approve' === $action) {
+            if ($current_status !== 'approved') {
+                if (!WPU_Security::publish_guest_attachment((int) $row->image_id)) {
+                    wp_die(__('Could not publish media. The item was not approved.', 'wedding-photo-uploader'));
+                }
+                $result = $wpdb->update(
+                    $table_name,
+                    array('status' => 'approved'),
+                    array('id' => $photo_id),
+                    array('%s'),
+                    array('%d')
+                );
+                if ($result === false) {
+                    wp_die(__('Database error occurred', 'wedding-photo-uploader'));
+                }
             }
+        } elseif ('reject' === $action) {
+            WPU_Security::delete_guest_attachment((int) $row->image_id);
         }
 
         // Determine which tab to redirect to
@@ -152,7 +160,7 @@ class WPU_Admin {
         // Otherwise go to the appropriate tab based on the action
         $redirect_tab = $current_tab;
         if ($current_tab === 'pending') {
-            $redirect_tab = $action === 'approve' ? 'approved' : 'rejected';
+            $redirect_tab = $action === 'approve' ? 'approved' : 'pending';
         }
 
         // Redirect back to the admin page with status and tab
@@ -352,6 +360,22 @@ class WPU_Admin {
             'wpu_settings_group',
             'wpu_main_section'
         );
+
+        add_settings_field(
+            'wpu_global_max_uploads',
+            __('Global Upload Cap', 'wedding-photo-uploader'),
+            array($this, 'render_global_max_uploads_field'),
+            'wpu_settings_group',
+            'wpu_main_section'
+        );
+
+        add_settings_field(
+            'wpu_access_code',
+            __('Event Access Code', 'wedding-photo-uploader'),
+            array($this, 'render_access_code_field'),
+            'wpu_settings_group',
+            'wpu_main_section'
+        );
     }
 
     /**
@@ -381,10 +405,35 @@ class WPU_Admin {
             $out['max_file_size'] = max(1, min(500, absint($input['max_file_size'])));
         }
         if (isset($input['video_max_size'])) {
-            $out['video_max_size'] = max(1, min(2000, absint($input['video_max_size'])));
+            $out['video_max_size'] = max(1, min(500, absint($input['video_max_size'])));
         }
         if (isset($input['max_files'])) {
             $out['max_files'] = max(1, min(1000, absint($input['max_files'])));
+        }
+        if (isset($input['global_max_uploads'])) {
+            $global = absint($input['global_max_uploads']);
+            $out['global_max_uploads'] = $global > 0 ? min(100000, $global) : 0;
+        }
+
+        $wants_enabled = !empty($input['access_code_enabled']);
+
+        if (isset($input['access_code']) && '' !== $input['access_code']) {
+            $out['access_code_hash'] = wp_hash_password($input['access_code']);
+        } elseif (!$wants_enabled) {
+            unset($out['access_code_hash']);
+        }
+
+        $has_hash = !empty($out['access_code_hash']);
+        if ($wants_enabled && !$has_hash) {
+            $out['access_code_enabled'] = false;
+            add_settings_error(
+                'wpu_messages',
+                'wpu_access_code_missing',
+                __('Event access code could not be enabled: set a code before turning this on.', 'wedding-photo-uploader'),
+                'error'
+            );
+        } else {
+            $out['access_code_enabled'] = $wants_enabled;
         }
 
         return $out;
@@ -420,7 +469,7 @@ class WPU_Admin {
      */
     public function render_max_file_size_field() {
         $options = get_option('wpu_settings', array());
-        $value = isset($options['max_file_size']) ? absint($options['max_file_size']) : 200;
+        $value = isset($options['max_file_size']) ? absint($options['max_file_size']) : 50;
         ?>
         <input type="number" name="wpu_settings[max_file_size]" value="<?php echo esc_attr($value); ?>" min="1" max="500" class="small-text">
         <p class="description"><?php esc_html_e('Maximum size in megabytes for an uploaded photo (1–500).', 'wedding-photo-uploader'); ?></p>
@@ -434,10 +483,10 @@ class WPU_Admin {
      */
     public function render_video_max_size_field() {
         $options = get_option('wpu_settings', array());
-        $value = isset($options['video_max_size']) ? absint($options['video_max_size']) : 500;
+        $value = isset($options['video_max_size']) ? absint($options['video_max_size']) : 200;
         ?>
-        <input type="number" name="wpu_settings[video_max_size]" value="<?php echo esc_attr($value); ?>" min="1" max="2000" class="small-text">
-        <p class="description"><?php esc_html_e('Maximum size in megabytes for an uploaded video (1–2000).', 'wedding-photo-uploader'); ?></p>
+        <input type="number" name="wpu_settings[video_max_size]" value="<?php echo esc_attr($value); ?>" min="1" max="500" class="small-text">
+        <p class="description"><?php esc_html_e('Maximum size in megabytes for an uploaded video (1–500).', 'wedding-photo-uploader'); ?></p>
         <?php
     }
 
@@ -452,6 +501,37 @@ class WPU_Admin {
         ?>
         <input type="number" name="wpu_settings[max_files]" value="<?php echo esc_attr($value); ?>" min="1" max="1000" class="small-text">
         <p class="description"><?php esc_html_e('Maximum number of files a single uploader name may submit (1–1000).', 'wedding-photo-uploader'); ?></p>
+        <?php
+    }
+
+    /**
+     * Render optional global cap on total stored guest uploads.
+     */
+    public function render_global_max_uploads_field() {
+        $options = get_option('wpu_settings', array());
+        $value = isset($options['global_max_uploads']) ? absint($options['global_max_uploads']) : 0;
+        ?>
+        <input type="number" name="wpu_settings[global_max_uploads]" value="<?php echo esc_attr($value); ?>" min="0" max="100000" class="small-text">
+        <p class="description"><?php esc_html_e('Optional site-wide maximum number of guest uploads (0 = unlimited).', 'wedding-photo-uploader'); ?></p>
+        <?php
+    }
+
+    /**
+     * Optional access code required on the upload form.
+     */
+    public function render_access_code_field() {
+        $options = get_option('wpu_settings', array());
+        $enabled = !empty($options['access_code_enabled']);
+        $has_hash = !empty($options['access_code_hash']);
+        ?>
+        <label>
+            <input type="checkbox" name="wpu_settings[access_code_enabled]" value="1" <?php checked($enabled); ?>>
+            <?php esc_html_e('Require an event access code on the upload form', 'wedding-photo-uploader'); ?>
+        </label>
+        <p>
+            <input type="password" name="wpu_settings[access_code]" value="" class="regular-text" autocomplete="new-password" placeholder="<?php echo $has_hash ? esc_attr__('Enter a new code to change', 'wedding-photo-uploader') : esc_attr__('Set access code', 'wedding-photo-uploader'); ?>">
+        </p>
+        <p class="description"><?php esc_html_e('The code is stored as a hash only. Leave blank to keep the current code.', 'wedding-photo-uploader'); ?></p>
         <?php
     }
 } 

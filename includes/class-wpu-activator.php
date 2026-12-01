@@ -7,21 +7,58 @@ class WPU_Activator {
      * Create necessary database tables and set up initial plugin options
      * Also handles version upgrades while preserving existing data
      */
-    public static function activate() {
+    /**
+     * Run on normal plugin updates (FTP, auto-update). Activation hook alone does not fire.
+     */
+    public static function maybe_upgrade() {
+        $stored  = get_option('wpu_version');
+        $ok_flag = 'wpu_schema_ok_' . WPU_VERSION;
+
+        if (is_string($stored) && $stored === WPU_VERSION) {
+            if (get_transient($ok_flag)) {
+                return;
+            }
+            if (get_transient('wpu_upgrade_backoff')) {
+                self::register_schema_failure_notice();
+                return;
+            }
+            if (self::uploader_ip_column_usable()) {
+                set_transient($ok_flag, 1, WEEK_IN_SECONDS);
+                return;
+            }
+            self::attempt_schema_repair();
+            return;
+        }
+
+        if (get_transient('wpu_upgrade_backoff')) {
+            self::register_schema_failure_notice();
+            return;
+        }
+
+        self::run_install_steps(false);
+    }
+
+    /**
+     * @param bool $flush_rewrites Whether to flush rewrite rules (activation only).
+     */
+    private static function run_install_steps($flush_rewrites = false) {
         global $wpdb;
-        
-        // Check if this is an upgrade from a previous version
-        $current_version = get_option('wpu_version', '');
-        $is_upgrade = !empty($current_version) && version_compare($current_version, WPU_VERSION, '<');
-        
-        // Create custom database table for wedding photos
+
+        require_once WPU_PLUGIN_DIR . 'includes/class-wpu-security.php';
+
+        $stored_version  = get_option('wpu_version');
+        $is_fresh_install = (false === $stored_version || '' === $stored_version);
+        $current_version  = is_string($stored_version) && '' !== $stored_version ? $stored_version : '0';
+        $needs_migrations = !$is_fresh_install && version_compare($current_version, WPU_VERSION, '<');
+
         $table_name = $wpdb->prefix . 'wedding_photos';
         $charset_collate = $wpdb->get_charset_collate();
-        
+
         $sql = "CREATE TABLE IF NOT EXISTS $table_name (
             id bigint(20) NOT NULL AUTO_INCREMENT,
             image_id bigint(20) NOT NULL,
             uploader_name varchar(100) NOT NULL,
+            uploader_ip varchar(64) DEFAULT '' NOT NULL,
             filename varchar(255) NOT NULL,
             file_type varchar(20) DEFAULT 'photo' NOT NULL,
             date_uploaded datetime DEFAULT CURRENT_TIMESTAMP NOT NULL,
@@ -31,20 +68,20 @@ class WPU_Activator {
             KEY status (status),
             KEY file_type (file_type)
         ) $charset_collate;";
-        
-        require_once(ABSPATH . 'wp-admin/includes/upgrade.php');
+
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         dbDelta($sql);
-        
-        // Handle version-specific upgrades
-        if ($is_upgrade) {
-            self::handle_version_upgrade($current_version);
+
+        if (!self::ensure_uploader_ip_column()) {
+            set_transient('wpu_upgrade_backoff', 1, 5 * MINUTE_IN_SECONDS);
+            self::register_schema_failure_notice();
+            return;
         }
-        
-        // Set default options (only if not already set)
+
         $existing_settings = get_option('wpu_settings');
         if (!$existing_settings) {
             $default_options = array(
-                'max_file_size' => 200, // MB
+                'max_file_size' => 200,
                 'max_files' => 200,
                 'allowed_types' => array('jpg', 'jpeg', 'png', 'heif', 'heic', 'mp4', 'mov', 'avi', 'mkv', 'webm'),
                 'notification_email' => get_option('admin_email'),
@@ -53,49 +90,176 @@ class WPU_Activator {
                 'gallery_gutter' => 20,
                 'show_uploader_info' => true,
                 'enable_video_uploads' => true,
-                'video_max_size' => 500, // MB - larger limit for videos
-                'default_gallery_filter' => 'both', // photos, videos, or both
-                'default_gallery_sort' => 'date_desc' // date_desc, date_asc, name_asc, name_desc
+                'video_max_size' => 500,
+                'default_gallery_filter' => 'both',
+                'default_gallery_sort' => 'date_desc',
             );
-            
             add_option('wpu_settings', $default_options);
         }
-        
-        // Update the version option
-        update_option('wpu_version', WPU_VERSION);
-        
-        // Create upload directory
-        $upload_dir = wp_upload_dir();
-        $wpu_upload_dir = $upload_dir['basedir'] . '/wedding-photos';
-        
-        if (!file_exists($wpu_upload_dir)) {
-            wp_mkdir_p($wpu_upload_dir);
-        }
-        
-        // Harden the upload directory: disable directory listing AND block
-        // execution of any script file that might be uploaded. (.htaccess only
-        // applies on Apache; on nginx/IIS apply equivalent rules at the server
-        // level.)
-        $htaccess_content  = "Options -Indexes\n";
-        $htaccess_content .= "<FilesMatch \"\\.(?i:php|php3|php4|php5|php7|phtml|pht|phar|cgi|pl|asp|aspx|sh)$\">\n";
-        $htaccess_content .= "    <IfModule mod_authz_core.c>\n";
-        $htaccess_content .= "        Require all denied\n";
-        $htaccess_content .= "    </IfModule>\n";
-        $htaccess_content .= "    <IfModule !mod_authz_core.c>\n";
-        $htaccess_content .= "        Order allow,deny\n";
-        $htaccess_content .= "        Deny from all\n";
-        $htaccess_content .= "    </IfModule>\n";
-        $htaccess_content .= "</FilesMatch>\n";
-        file_put_contents($wpu_upload_dir . '/.htaccess', $htaccess_content);
 
-        // Belt-and-braces guard against directory browsing where .htaccess is
-        // ignored (e.g. nginx).
-        if (!file_exists($wpu_upload_dir . '/index.php')) {
-            file_put_contents($wpu_upload_dir . '/index.php', "<?php\n// Silence is golden.\n");
+        if ($needs_migrations) {
+            self::handle_version_upgrade($current_version);
         }
-        
-        // Flush rewrite rules
-        flush_rewrite_rules();
+
+        $upload_dir = wp_upload_dir();
+        if (!empty($upload_dir['basedir'])) {
+            $wpu_upload_dir = $upload_dir['basedir'] . '/wedding-photos';
+            if (!file_exists($wpu_upload_dir)) {
+                wp_mkdir_p($wpu_upload_dir);
+            }
+            WPU_Security::write_protected_htaccess($wpu_upload_dir);
+            if (!file_exists($wpu_upload_dir . '/index.php')) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+                file_put_contents($wpu_upload_dir . '/index.php', "<?php\n// Silence is golden.\n");
+            }
+        }
+
+        if (!self::uploader_ip_column_usable()) {
+            set_transient('wpu_upgrade_backoff', 1, 5 * MINUTE_IN_SECONDS);
+            self::register_schema_failure_notice();
+            return;
+        }
+
+        update_option('wpu_version', WPU_VERSION);
+        set_transient('wpu_schema_ok_' . WPU_VERSION, 1, WEEK_IN_SECONDS);
+        delete_transient('wpu_upgrade_backoff');
+
+        if ($flush_rewrites) {
+            flush_rewrite_rules();
+        }
+    }
+
+    /**
+     * True when uploader_ip can be queried (works across MySQL and SQLite drivers).
+     */
+    private static function uploader_ip_column_usable() {
+        global $wpdb;
+        $table = $wpdb->prefix . 'wedding_photos';
+        $prev_show = $wpdb->show_errors;
+        $wpdb->hide_errors();
+        $wpdb->last_error = '';
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        $wpdb->query("SELECT uploader_ip FROM `$table` LIMIT 0");
+        $ok = '' === $wpdb->last_error;
+        $wpdb->show_errors = $prev_show;
+        return $ok;
+    }
+
+    /**
+     * Add uploader_ip when missing; prefer verification query over SHOW COLUMNS.
+     *
+     * @return bool
+     */
+    private static function ensure_uploader_ip_column() {
+        if (self::uploader_ip_column_usable()) {
+            return true;
+        }
+
+        global $wpdb;
+        $table     = $wpdb->prefix . 'wedding_photos';
+        $prev_show = $wpdb->show_errors;
+        $wpdb->hide_errors();
+        $wpdb->last_error = '';
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        $wpdb->query("ALTER TABLE $table ADD COLUMN uploader_ip varchar(64) DEFAULT '' NOT NULL");
+
+        if ('' !== $wpdb->last_error && !self::is_duplicate_column_error($wpdb->last_error)) {
+            $wpdb->show_errors = $prev_show;
+            return false;
+        }
+        $wpdb->last_error = '';
+
+        if (!self::uploader_ip_column_usable()) {
+            $wpdb->show_errors = $prev_show;
+            return false;
+        }
+
+        // Best-effort widen legacy varchar(45); ignore failures (e.g. SQLite).
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        $wpdb->query("ALTER TABLE $table MODIFY uploader_ip varchar(64) DEFAULT '' NOT NULL");
+        $wpdb->show_errors = $prev_show;
+
+        return self::uploader_ip_column_usable();
+    }
+
+    /**
+     * @param string $error Database error message.
+     */
+    private static function is_duplicate_column_error($error) {
+        $error = strtolower($error);
+        return (false !== strpos($error, 'duplicate column'))
+            || (false !== strpos($error, 'duplicate column name'))
+            || (false !== strpos($error, 'already exists'));
+    }
+
+    /**
+     * Repair path when wpu_version was saved but schema is incomplete (one attempt per request).
+     */
+    private static function attempt_schema_repair() {
+        if (self::ensure_uploader_ip_column()) {
+            self::rehash_raw_uploader_ips();
+            set_transient('wpu_schema_ok_' . WPU_VERSION, 1, WEEK_IN_SECONDS);
+            delete_transient('wpu_upgrade_backoff');
+            return;
+        }
+        set_transient('wpu_upgrade_backoff', 1, 5 * MINUTE_IN_SECONDS);
+        self::register_schema_failure_notice();
+    }
+
+    /**
+     * Replace plaintext IPs stored before 1.3.0 hashing.
+     */
+    private static function rehash_raw_uploader_ips() {
+        if (!self::uploader_ip_column_usable()) {
+            return;
+        }
+        global $wpdb;
+        $table = $wpdb->prefix . 'wedding_photos';
+        $rows  = $wpdb->get_results(
+            "SELECT id, uploader_ip FROM $table WHERE uploader_ip != ''",
+            ARRAY_A
+        );
+        if (!$rows) {
+            return;
+        }
+        foreach ($rows as $row) {
+            $stored = $row['uploader_ip'];
+            if (filter_var($stored, FILTER_VALIDATE_IP)) {
+                $wpdb->update(
+                    $table,
+                    array('uploader_ip' => wp_hash($stored)),
+                    array('id' => (int) $row['id']),
+                    array('%s'),
+                    array('%d')
+                );
+            }
+        }
+    }
+
+    /**
+     * Admin notice when automatic schema upgrade could not complete.
+     */
+    private static function register_schema_failure_notice() {
+        static $registered = false;
+        if ($registered) {
+            return;
+        }
+        $registered = true;
+        add_action('admin_notices', function () {
+            if (!current_user_can('manage_options')) {
+                return;
+            }
+            echo '<div class="notice notice-error"><p>';
+            esc_html_e(
+                'Wedding Photo Uploader could not update its database schema (uploader_ip column). Guest uploads are disabled until this is resolved. The plugin will retry automatically in a few minutes.',
+                'wedding-photo-uploader'
+            );
+            echo '</p></div>';
+        });
+    }
+
+    public static function activate() {
+        self::run_install_steps(true);
     }
     
     /**
@@ -201,6 +365,17 @@ class WPU_Activator {
             error_log('Wedding Photo Uploader: Upgraded from ' . $from_version . ' to ' . WPU_VERSION . ' with security enhancements');
         }
         
+        if (version_compare($from_version, '1.3.0', '<')) {
+            self::rehash_raw_uploader_ips();
+            $upload_dir = wp_upload_dir();
+            if (!empty($upload_dir['basedir'])) {
+                $wpu_upload_dir = $upload_dir['basedir'] . '/wedding-photos';
+                if (file_exists($wpu_upload_dir)) {
+                    WPU_Security::write_protected_htaccess($wpu_upload_dir);
+                }
+            }
+        }
+
         // Upgrade from 1.0.7 to 1.0.8
         if (version_compare($from_version, '1.0.8', '<')) {
             // Version 1.0.8 includes:
