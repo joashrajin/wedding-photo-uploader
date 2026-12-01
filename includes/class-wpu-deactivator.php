@@ -2,6 +2,11 @@
 /**
  * Fired during plugin deactivation
  */
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
 class WPU_Deactivator {
     /**
      * Clean up temporary plugin data on deactivation

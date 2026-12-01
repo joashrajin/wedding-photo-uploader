@@ -2,11 +2,12 @@
 /**
  * Fired during plugin activation
  */
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
 class WPU_Activator {
-    /**
-     * Create necessary database tables and set up initial plugin options
-     * Also handles version upgrades while preserving existing data
-     */
     /**
      * Run on normal plugin updates (FTP, auto-update). Activation hook alone does not fire.
      */
@@ -54,7 +55,8 @@ class WPU_Activator {
         $table_name = $wpdb->prefix . 'wedding_photos';
         $charset_collate = $wpdb->get_charset_collate();
 
-        $sql = "CREATE TABLE IF NOT EXISTS $table_name (
+        // dbDelta does not understand IF NOT EXISTS. It adds missing columns from this statement.
+        $sql = "CREATE TABLE $table_name (
             id bigint(20) NOT NULL AUTO_INCREMENT,
             image_id bigint(20) NOT NULL,
             uploader_name varchar(100) NOT NULL,

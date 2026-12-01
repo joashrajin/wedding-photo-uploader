@@ -34,7 +34,7 @@ $table_name = $wpdb->prefix . 'wedding_photos';
 if (isset($_POST['bulk_action']) && isset($_POST['bulk_nonce'])) {
     
     // Verify nonce
-    if (!wp_verify_nonce(sanitize_key($_POST['bulk_nonce']), 'wpu_bulk_action')) {
+    if (!wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['bulk_nonce'])), 'wpu_bulk_action')) {
         wp_die(esc_html__('Security check failed.', 'wedding-photo-uploader'));
     }
 
@@ -43,19 +43,22 @@ if (isset($_POST['bulk_action']) && isset($_POST['bulk_nonce'])) {
         wp_die(esc_html__('You do not have permission to perform this action.', 'wedding-photo-uploader'));
     }
 
-    $bulk_action = sanitize_key($_POST['bulk_action']);
-    $photo_ids = isset($_POST['photo_ids']) ? array_map('absint', $_POST['photo_ids']) : array();
-    $current_tab = sanitize_key($_POST['current_tab'] ?? 'pending');
+    $bulk_action = isset($_POST['bulk_action']) ? sanitize_key(wp_unslash($_POST['bulk_action'])) : '';
+    $photo_ids = array();
+    if (isset($_POST['photo_ids']) && is_array($_POST['photo_ids'])) {
+        $photo_ids = array_map('absint', wp_unslash($_POST['photo_ids']));
+    }
+    $current_tab = isset($_POST['current_tab']) ? sanitize_key(wp_unslash($_POST['current_tab'])) : 'pending';
     
     // Handle invalid bulk action selection
     if ($bulk_action === '-1' || $bulk_action === '') {
-        $error_message = esc_html__('Please select a bulk action.', 'wedding-photo-uploader');
+        $error_message = __('Please select a bulk action.', 'wedding-photo-uploader');
         $redirect_url = admin_url('admin.php?page=wedding-photo-uploader');
         
         echo '<div class="wrap">';
         echo '<h1>' . esc_html(get_admin_page_title()) . '</h1>';
         echo '<div class="notice notice-error">';
-        echo '<p>' . $error_message . ' ' . esc_html__('Redirecting...', 'wedding-photo-uploader') . '</p>';
+        echo '<p>' . esc_html($error_message) . ' ' . esc_html__('Redirecting...', 'wedding-photo-uploader') . '</p>';
         echo '</div>';
         echo '</div>';
         
@@ -69,13 +72,13 @@ if (isset($_POST['bulk_action']) && isset($_POST['bulk_nonce'])) {
     
     // Handle no items selected
     if (empty($photo_ids)) {
-        $error_message = esc_html__('Please select at least one item.', 'wedding-photo-uploader');
+        $error_message = __('Please select at least one item.', 'wedding-photo-uploader');
         $redirect_url = admin_url('admin.php?page=wedding-photo-uploader');
         
         echo '<div class="wrap">';
         echo '<h1>' . esc_html(get_admin_page_title()) . '</h1>';
         echo '<div class="notice notice-error">';
-        echo '<p>' . $error_message . ' ' . esc_html__('Redirecting...', 'wedding-photo-uploader') . '</p>';
+        echo '<p>' . esc_html($error_message) . ' ' . esc_html__('Redirecting...', 'wedding-photo-uploader') . '</p>';
         echo '</div>';
         echo '</div>';
         
@@ -155,19 +158,26 @@ if (isset($_POST['bulk_action']) && isset($_POST['bulk_nonce'])) {
         }
         
         // Instead of immediate redirect, show success message and use JavaScript delayed redirect
-        $success_message = sprintf(
-            /* translators: %1$d: number of items, %2$s: action performed */
-            esc_html__('Successfully %2$s %1$d item(s). Redirecting...', 'wedding-photo-uploader'),
-            $updated_count,
-            $bulk_action === 'approve' ? 'approved' : ($bulk_action === 'reject' ? 'rejected' : 'deleted')
-        );
-        
+        if ('approve' === $bulk_action) {
+            $action_verb = __('approved', 'wedding-photo-uploader');
+        } elseif ('reject' === $bulk_action) {
+            $action_verb = __('rejected', 'wedding-photo-uploader');
+        } else {
+            $action_verb = __('deleted', 'wedding-photo-uploader');
+        }
         $redirect_url = admin_url('admin.php?page=wedding-photo-uploader');
-        
+
         echo '<div class="wrap">';
         echo '<h1>' . esc_html(get_admin_page_title()) . '</h1>';
         echo '<div class="notice notice-success">';
-        echo '<p>' . $success_message . '</p>';
+        echo '<p>';
+        echo esc_html(sprintf(
+            /* translators: 1: number of items, 2: action performed */
+            __('Successfully %2$s %1$d item(s). Redirecting...', 'wedding-photo-uploader'),
+            $updated_count,
+            $action_verb
+        ));
+        echo '</p>';
         echo '</div>';
         echo '<div id="wpu-loading" style="text-align: center; padding: 20px;">';
         echo '<div class="spinner is-active" style="visibility: visible; margin: 10px auto; float: none;"></div>';
@@ -183,13 +193,13 @@ if (isset($_POST['bulk_action']) && isset($_POST['bulk_nonce'])) {
         exit;
     } else {
         // Invalid bulk action - redirect with error
-        $error_message = esc_html__('Invalid bulk action selected.', 'wedding-photo-uploader');
+        $error_message = __('Invalid bulk action selected.', 'wedding-photo-uploader');
         $redirect_url = admin_url('admin.php?page=wedding-photo-uploader');
         
         echo '<div class="wrap">';
         echo '<h1>' . esc_html(get_admin_page_title()) . '</h1>';
         echo '<div class="notice notice-error">';
-        echo '<p>' . $error_message . ' ' . esc_html__('Redirecting...', 'wedding-photo-uploader') . '</p>';
+        echo '<p>' . esc_html($error_message) . ' ' . esc_html__('Redirecting...', 'wedding-photo-uploader') . '</p>';
         echo '</div>';
         echo '</div>';
         
@@ -294,12 +304,13 @@ if (isset($_POST['bulk_action']) && isset($_POST['bulk_nonce'])) {
                         break;
                 }
                 
-                printf(
-                    esc_html__('Successfully %s %d %s.', 'wedding-photo-uploader'),
+                echo esc_html(sprintf(
+                    /* translators: 1: bulk action slug, 2: number of items, 3: result phrase */
+                    __('Successfully %1$s %2$d %3$s.', 'wedding-photo-uploader'),
                     $action,
                     $count,
                     $action_text
-                );
+                ));
             ?></p>
         </div>
     <?php endif; ?>
@@ -325,7 +336,7 @@ if (isset($_POST['bulk_action']) && isset($_POST['bulk_nonce'])) {
         ?>
         
         <?php if (empty($photos)): ?>
-            <p><?php _e('No items uploaded yet.', 'wedding-photo-uploader'); ?></p>
+            <p><?php esc_html_e('No items uploaded yet.', 'wedding-photo-uploader'); ?></p>
         <?php else: ?>
             <form method="post" action="">
                 <?php wp_nonce_field('wpu_bulk_action', 'bulk_nonce'); ?>
@@ -357,12 +368,12 @@ if (isset($_POST['bulk_action']) && isset($_POST['bulk_nonce'])) {
                             <td class="manage-column column-cb check-column">
                                 <input type="checkbox" id="cb-select-all-1">
                             </td>
-                            <th><?php _e('Media', 'wedding-photo-uploader'); ?></th>
-                            <th><?php _e('Type', 'wedding-photo-uploader'); ?></th>
-                            <th><?php _e('Uploader', 'wedding-photo-uploader'); ?></th>
-                            <th><?php _e('Upload Date', 'wedding-photo-uploader'); ?></th>
-                            <th><?php _e('Status', 'wedding-photo-uploader'); ?></th>
-                            <th><?php _e('Actions', 'wedding-photo-uploader'); ?></th>
+                            <th><?php esc_html_e('Media', 'wedding-photo-uploader'); ?></th>
+                            <th><?php esc_html_e('Type', 'wedding-photo-uploader'); ?></th>
+                            <th><?php esc_html_e('Uploader', 'wedding-photo-uploader'); ?></th>
+                            <th><?php esc_html_e('Upload Date', 'wedding-photo-uploader'); ?></th>
+                            <th><?php esc_html_e('Status', 'wedding-photo-uploader'); ?></th>
+                            <th><?php esc_html_e('Actions', 'wedding-photo-uploader'); ?></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -381,7 +392,7 @@ if (isset($_POST['bulk_action']) && isset($_POST['bulk_nonce'])) {
                                         <div class="wpu-video-preview">
                                             <video width="100" height="100" controls style="object-fit: cover;">
                                                 <source src="<?php echo esc_url($video_url); ?>" type="<?php echo esc_attr(get_post_mime_type($photo->image_id)); ?>">
-                                                <?php _e('Your browser does not support the video tag.', 'wedding-photo-uploader'); ?>
+                                                <?php esc_html_e('Your browser does not support the video tag.', 'wedding-photo-uploader'); ?>
                                             </video>
                                         </div>
                                     <?php 
@@ -394,7 +405,11 @@ if (isset($_POST['bulk_action']) && isset($_POST['bulk_nonce'])) {
                                             <img src="<?php echo esc_url($preview_url); ?>"
                                                  width="100"
                                                  height="100"
-                                                 alt="<?php echo esc_attr(sprintf(__('Photo by %s', 'wedding-photo-uploader'), $photo->uploader_name)); ?>"
+                                                 alt="<?php echo esc_attr(sprintf(
+                                                     /* translators: %s: uploader name */
+                                                     __('Photo by %s', 'wedding-photo-uploader'),
+                                                     $photo->uploader_name
+                                                 )); ?>"
                                                  style="object-fit: cover;">
                                         </a>
                                             <?php
@@ -407,7 +422,11 @@ if (isset($_POST['bulk_action']) && isset($_POST['bulk_nonce'])) {
                                             <img src="<?php echo esc_url($thumbnail[0]); ?>"
                                                  width="100"
                                                  height="100"
-                                                 alt="<?php echo esc_attr(sprintf(__('Photo by %s', 'wedding-photo-uploader'), $photo->uploader_name)); ?>"
+                                                 alt="<?php echo esc_attr(sprintf(
+                                                     /* translators: %s: uploader name */
+                                                     __('Photo by %s', 'wedding-photo-uploader'),
+                                                     $photo->uploader_name
+                                                 )); ?>"
                                                  style="object-fit: cover;">
                                         </a>
                                                 <?php
@@ -429,7 +448,7 @@ if (isset($_POST['bulk_action']) && isset($_POST['bulk_nonce'])) {
                                 </td>
                                 <td>
                                                         <?php if ($photo->status !== 'approved'): ?>
-                        <a href="<?php echo wp_nonce_url(
+                        <a href="<?php echo esc_url(wp_nonce_url(
                             add_query_arg(
                                 array(
                                     'action' => 'approve',
@@ -441,14 +460,14 @@ if (isset($_POST['bulk_action']) && isset($_POST['bulk_nonce'])) {
                             ),
                             'wpu_photo_action',
                             '_wpnonce'
-                        ); ?>" 
+                        )); ?>"
                            class="button button-primary">
-                            <?php _e('Approve', 'wedding-photo-uploader'); ?>
+                            <?php esc_html_e('Approve', 'wedding-photo-uploader'); ?>
                         </a>
                     <?php endif; ?>
                     
                     <?php if ($photo->status !== 'rejected'): ?>
-                        <a href="<?php echo wp_nonce_url(
+                        <a href="<?php echo esc_url(wp_nonce_url(
                             add_query_arg(
                                 array(
                                     'action' => 'reject',
@@ -460,15 +479,15 @@ if (isset($_POST['bulk_action']) && isset($_POST['bulk_nonce'])) {
                             ),
                             'wpu_photo_action',
                             '_wpnonce'
-                        ); ?>" 
+                        )); ?>"
                            class="button button-secondary">
-                            <?php _e('Reject', 'wedding-photo-uploader'); ?>
+                            <?php esc_html_e('Reject', 'wedding-photo-uploader'); ?>
                         </a>
                     <?php endif; ?>
                                     
                                     <?php if ($photo->status === 'pending'): ?>
                                         <span class="status-pending-note" style="display: block; margin-top: 5px; font-style: italic; font-size: 11px; color: #888;">
-                                            <?php _e('This photo is pending review', 'wedding-photo-uploader'); ?>
+                                            <?php esc_html_e('This photo is pending review', 'wedding-photo-uploader'); ?>
                                         </span>
                                     <?php endif; ?>
                                 </td>
@@ -857,26 +876,26 @@ jQuery(document).ready(function($) {
         
         if (bulkAction === '-1' || bulkAction === '') {
             e.preventDefault();
-            alert('<?php esc_html_e('Please select a bulk action.', 'wedding-photo-uploader'); ?>');
+            alert(<?php echo wp_json_encode(__('Please select a bulk action.', 'wedding-photo-uploader')); ?>);
             return false;
         }
         
         if (selectedPhotos === 0) {
             e.preventDefault();
-            alert('<?php esc_html_e('Please select at least one item.', 'wedding-photo-uploader'); ?>');
+            alert(<?php echo wp_json_encode(__('Please select at least one item.', 'wedding-photo-uploader')); ?>);
             return false;
         }
         
         let confirmMessage = '';
         switch (bulkAction) {
             case 'approve':
-                confirmMessage = '<?php esc_html_e('Are you sure you want to approve the selected items?', 'wedding-photo-uploader'); ?>';
+                confirmMessage = <?php echo wp_json_encode(__('Are you sure you want to approve the selected items?', 'wedding-photo-uploader')); ?>;
                 break;
             case 'reject':
-                confirmMessage = '<?php esc_html_e('Are you sure you want to reject the selected items?', 'wedding-photo-uploader'); ?>';
+                confirmMessage = <?php echo wp_json_encode(__('Are you sure you want to reject the selected items?', 'wedding-photo-uploader')); ?>;
                 break;
             case 'delete':
-                confirmMessage = '<?php esc_html_e('Are you sure you want to delete the selected items? This action cannot be undone.', 'wedding-photo-uploader'); ?>';
+                confirmMessage = <?php echo wp_json_encode(__('Are you sure you want to delete the selected items? This action cannot be undone.', 'wedding-photo-uploader')); ?>;
                 break;
         }
         

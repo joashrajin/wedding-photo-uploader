@@ -2,17 +2,12 @@
 /**
  * The uploader block functionality
  */
-class WPU_Uploader {
-    /**
-     * Initialize the class and set its properties.
-     */
-    public function __construct() {
-        add_action('init', array($this, 'register_block'));
-        add_action('wp_ajax_wpu_upload_photos', array($this, 'handle_upload'));
-        add_action('wp_ajax_nopriv_wpu_upload_photos', array($this, 'handle_upload'));
-        add_action('wp_enqueue_scripts', array($this, 'enqueue_scripts'));
-    }
 
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+class WPU_Uploader {
     /**
      * Register the uploader block
      */
@@ -52,35 +47,47 @@ class WPU_Uploader {
         // Get settings
         $settings = get_option('wpu_settings', array());
         
-        // Prepare styles
-        $wrapper_styles = array();
+        $declarations = array();
         if (!empty($attributes['backgroundColor'])) {
-            $wrapper_styles[] = 'background-color: ' . esc_attr($attributes['backgroundColor']);
+            $color = $this->sanitize_css_color($attributes['backgroundColor']);
+            if ('' !== $color) {
+                $declarations[] = 'background-color: ' . $color;
+            }
         }
         if (!empty($attributes['textColor'])) {
-            $wrapper_styles[] = 'color: ' . esc_attr($attributes['textColor']);
+            $color = $this->sanitize_css_color($attributes['textColor']);
+            if ('' !== $color) {
+                $declarations[] = 'color: ' . $color;
+            }
         }
         if (!empty($attributes['fontSize'])) {
-            $wrapper_styles[] = 'font-size: ' . esc_attr($this->add_css_unit($attributes['fontSize']));
+            $font_size = $this->add_css_unit($attributes['fontSize']);
+            if ('' !== $font_size) {
+                $declarations[] = 'font-size: ' . $font_size;
+            }
         }
-        if (!empty($attributes['padding'])) {
+        if (!empty($attributes['padding']) && is_array($attributes['padding'])) {
             $padding = $attributes['padding'];
-            $wrapper_styles[] = 'padding: ' .
-                esc_attr($this->add_css_unit($padding['top'])) . ' ' .
-                esc_attr($this->add_css_unit($padding['right'])) . ' ' .
-                esc_attr($this->add_css_unit($padding['bottom'])) . ' ' .
-                esc_attr($this->add_css_unit($padding['left']));
+            $top = $this->add_css_unit(isset($padding['top']) ? $padding['top'] : '');
+            $right = $this->add_css_unit(isset($padding['right']) ? $padding['right'] : '');
+            $bottom = $this->add_css_unit(isset($padding['bottom']) ? $padding['bottom'] : '');
+            $left = $this->add_css_unit(isset($padding['left']) ? $padding['left'] : '');
+            if ('' !== $top && '' !== $right && '' !== $bottom && '' !== $left) {
+                $declarations[] = 'padding: ' . $top . ' ' . $right . ' ' . $bottom . ' ' . $left;
+            }
         }
         if (!empty($attributes['borderRadius'])) {
-            $wrapper_styles[] = 'border-radius: ' . esc_attr($this->add_css_unit($attributes['borderRadius']));
+            $radius = $this->add_css_unit($attributes['borderRadius']);
+            if ('' !== $radius) {
+                $declarations[] = 'border-radius: ' . $radius;
+            }
         }
-        
-        $style_attribute = !empty($wrapper_styles) ? ' style="' . esc_attr(implode('; ', $wrapper_styles)) . '"' : '';
-        
+        $style_value = implode('; ', $declarations);
+
         // Start output buffering
         ob_start();
         ?>
-        <div class="wedding-photo-uploader"<?php echo $style_attribute; ?>>
+        <div class="wedding-photo-uploader"<?php echo '' !== $style_value ? ' style="' . esc_attr($style_value) . '"' : ''; ?>>
             <h2 class="wedding-photo-uploader-title"><?php echo esc_html($attributes['title'] ?? __('Share Your Wedding Media', 'wedding-photo-uploader')); ?></h2>
             <p class="wedding-photo-uploader-description"><?php echo esc_html($attributes['description'] ?? __('Please upload your wedding photos and videos here. They will be reviewed before being added to the gallery.', 'wedding-photo-uploader')); ?></p>
             
@@ -116,11 +123,12 @@ class WPU_Uploader {
                                 $photo_size = $settings['max_file_size'] ?? 50;
                                 $video_size = $settings['video_max_size'] ?? 200;
                                 printf(
-                                    esc_html__('Accepted formats: %s (Photos: max %dMB, Videos: max %dMB, %d files max)', 'wedding-photo-uploader'),
-                                    esc_html(implode(', ', $accepted_formats)),
-                                    esc_html($photo_size),
-                                    esc_html($video_size),
-                                    esc_html($settings['max_files'] ?? 200)
+                                    /* translators: 1: file extensions, 2: photo size in MB, 3: video size in MB, 4: maximum file count */
+                                    esc_html__('Accepted formats: %1$s (Photos: max %2$dMB, Videos: max %3$dMB, %4$d files max)', 'wedding-photo-uploader'),
+                                    esc_html(implode(', ', (array) $accepted_formats)),
+                                    absint($photo_size),
+                                    absint($video_size),
+                                    absint($settings['max_files'] ?? 200)
                                 );
                             ?></p>
                         </div>
@@ -638,13 +646,35 @@ class WPU_Uploader {
     }
     
     /**
-     * Append a 'px' unit to a bare numeric value, leaving values that already
-     * carry a CSS unit (e.g. '20px', '1.5rem') untouched. Prevents the
-     * '20pxpx' double-unit bug from block attribute defaults that include units.
+     * Accept only a number plus px, em, rem, or %. Bare numbers get px.
+     *
+     * @param mixed $value Raw length.
+     * @return string Safe CSS length, or an empty string.
      */
     private function add_css_unit($value) {
+        $value = strtolower(trim((string) $value));
+        if (!preg_match('/^([0-9]*\.?[0-9]+)(px|em|rem|%)?$/', $value, $matches)) {
+            return '';
+        }
+        $unit = (isset($matches[2]) && '' !== $matches[2]) ? $matches[2] : 'px';
+        return $matches[1] . $unit;
+    }
+
+    /**
+     * Accept hex and rgb/rgba colors only.
+     *
+     * @param mixed $value Raw color.
+     * @return string Safe CSS color, or an empty string.
+     */
+    private function sanitize_css_color($value) {
         $value = trim((string) $value);
-        return is_numeric($value) ? $value . 'px' : $value;
+        if (preg_match('/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $value)) {
+            return $value;
+        }
+        if (preg_match('/^rgba?\(\s*(?:[01]?\d?\d|2[0-4]\d|25[0-5])\s*,\s*(?:[01]?\d?\d|2[0-4]\d|25[0-5])\s*,\s*(?:[01]?\d?\d|2[0-4]\d|25[0-5])(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)$/', $value)) {
+            return $value;
+        }
+        return '';
     }
 
     /**

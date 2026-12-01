@@ -7,6 +7,10 @@
  * @subpackage Wedding_Photo_Uploader/includes
  */
 
+if (!defined('ABSPATH')) {
+    exit;
+}
+
 /**
  * The admin-specific functionality of the plugin.
  *
@@ -45,9 +49,6 @@ class WPU_Admin {
     public function __construct($plugin_name, $version) {
         $this->plugin_name = $plugin_name;
         $this->version = $version;
-        add_action('admin_menu', array($this, 'add_admin_menu'));
-        add_action('admin_init', array($this, 'handle_photo_actions'));
-        add_action('admin_notices', array($this, 'display_admin_notices'));
     }
 
     /**
@@ -101,25 +102,30 @@ class WPU_Admin {
      * Handle photo actions from admin page
      */
     public function handle_photo_actions() {
+        $page = isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : '';
+        if ('wedding-photo-uploader' !== $page) {
+            return;
+        }
+
         if (!isset($_GET['action']) || !isset($_GET['photo_id']) || !isset($_GET['_wpnonce'])) {
             return;
         }
 
         if (!current_user_can('manage_options')) {
-            wp_die(__('You do not have sufficient permissions to access this page.', 'wedding-photo-uploader'));
+            wp_die(esc_html__('You do not have sufficient permissions to access this page.', 'wedding-photo-uploader'));
         }
 
-        // Verify nonce
-        if (!wp_verify_nonce($_GET['_wpnonce'], 'wpu_photo_action')) {
-            wp_die(__('Invalid nonce verification', 'wedding-photo-uploader'));
+        $nonce = sanitize_text_field(wp_unslash($_GET['_wpnonce']));
+        if (!wp_verify_nonce($nonce, 'wpu_photo_action')) {
+            wp_die(esc_html__('Invalid nonce verification', 'wedding-photo-uploader'));
         }
 
-        $photo_id = absint($_GET['photo_id']);
-        $action = sanitize_text_field($_GET['action']);
-        $current_tab = isset($_GET['tab']) ? sanitize_text_field($_GET['tab']) : 'pending';
+        $photo_id = absint(wp_unslash($_GET['photo_id']));
+        $action = sanitize_key(wp_unslash($_GET['action']));
+        $current_tab = isset($_GET['tab']) ? sanitize_key(wp_unslash($_GET['tab'])) : 'pending';
 
-        if (!in_array($action, array('approve', 'reject'))) {
-            wp_die(__('Invalid action', 'wedding-photo-uploader'));
+        if (!in_array($action, array('approve', 'reject'), true)) {
+            wp_die(esc_html__('Invalid action', 'wedding-photo-uploader'));
         }
 
         global $wpdb;
@@ -130,7 +136,7 @@ class WPU_Admin {
             $photo_id
         ));
         if (!$row) {
-            wp_die(__('Item not found.', 'wedding-photo-uploader'));
+            wp_die(esc_html__('Item not found.', 'wedding-photo-uploader'));
         }
 
         $current_status = $row->status;
@@ -138,7 +144,7 @@ class WPU_Admin {
         if ('approve' === $action) {
             if ($current_status !== 'approved') {
                 if (!WPU_Security::publish_guest_attachment((int) $row->image_id)) {
-                    wp_die(__('Could not publish media. The item was not approved.', 'wedding-photo-uploader'));
+                    wp_die(esc_html__('Could not publish media. The item was not approved.', 'wedding-photo-uploader'));
                 }
                 $result = $wpdb->update(
                     $table_name,
@@ -148,7 +154,7 @@ class WPU_Admin {
                     array('%d')
                 );
                 if ($result === false) {
-                    wp_die(__('Database error occurred', 'wedding-photo-uploader'));
+                    wp_die(esc_html__('Database error occurred', 'wedding-photo-uploader'));
                 }
             }
         } elseif ('reject' === $action) {
@@ -179,15 +185,17 @@ class WPU_Admin {
      * Display admin notices
      */
     public function display_admin_notices() {
-        if (!isset($_GET['page']) || $_GET['page'] !== 'wedding-photo-uploader') {
+        $page = isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : '';
+        if ('wedding-photo-uploader' !== $page) {
             return;
         }
 
         if (isset($_GET['message'])) {
             $message = '';
             $type = 'success';
+            $message_code = sanitize_key(wp_unslash($_GET['message']));
 
-            switch ($_GET['message']) {
+            switch ($message_code) {
                 case 'approved':
                     $message = __('Item approved successfully!', 'wedding-photo-uploader');
                     break;
@@ -213,7 +221,7 @@ class WPU_Admin {
      */
     public function render_admin_page() {
         if (!current_user_can('manage_options')) {
-            wp_die(__('You do not have sufficient permissions to access this page.', 'wedding-photo-uploader'));
+            wp_die(esc_html__('You do not have sufficient permissions to access this page.', 'wedding-photo-uploader'));
         }
 
         // The moderation table is built in admin-interface.php, which runs its own
@@ -309,6 +317,26 @@ class WPU_Admin {
     }
 
     /**
+     * Suggest privacy-policy text for guest names and hashed IP addresses.
+     */
+    public function register_privacy_policy() {
+        if (!function_exists('wp_add_privacy_policy_content')) {
+            return;
+        }
+
+        $content  = '<p>' . esc_html__('Wedding Photo Uploader stores the name a guest types into the upload form, and a one-way hash of that guest\'s IP address created with wp_hash(). The raw IP address is not stored. Approved names are shown on the gallery.', 'wedding-photo-uploader') . '</p>';
+        $content .= '<p>' . esc_html__('The name and hashed IP are used only to enforce upload quotas and to moderate submissions. They are not sent to the plugin author or to any other server.', 'wedding-photo-uploader') . '</p>';
+        $content .= '<p>' . esc_html__('A row, including the name and hashed IP, is removed when that upload is rejected or deleted, and every row is removed when the plugin is uninstalled. Hashed addresses on approved uploads stay until that item is deleted or the plugin is uninstalled, because quotas count those rows.', 'wedding-photo-uploader') . '</p>';
+        $content .= '<p>' . esc_html__('Video files keep their metadata, which can include location. Photo metadata is removed when the server can re-save the image. HEIC/HEIF metadata is removed only when Imagick can read that format.', 'wedding-photo-uploader') . '</p>';
+        $content .= '<p>' . esc_html__('If you use this plugin, mention this collection in your site privacy policy.', 'wedding-photo-uploader') . '</p>';
+
+        wp_add_privacy_policy_content(
+            __('Wedding Photo Uploader', 'wedding-photo-uploader'),
+            wp_kses_post($content)
+        );
+    }
+
+    /**
      * Register settings for the plugin.
      *
      * Operates on the 'wpu_settings' option — the same option the uploader reads
@@ -317,6 +345,8 @@ class WPU_Admin {
      * @since    1.0.0
      */
     public function register_settings() {
+        $this->register_privacy_policy();
+
         register_setting('wpu_settings_group', 'wpu_settings', array(
             'type'              => 'array',
             'sanitize_callback' => array($this, 'sanitize_settings'),

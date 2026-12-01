@@ -2,16 +2,12 @@
 /**
  * Gallery block handler
  */
-class WPU_Gallery {
-    /**
-     * Initialize the gallery block
-     */
-    public function __construct() {
-        add_action('init', array($this, 'register_block'));
-        add_action('enqueue_block_editor_assets', array($this, 'enqueue_editor_assets'));
-        add_action('wp_enqueue_scripts', array($this, 'enqueue_frontend_assets'));
-    }
 
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+class WPU_Gallery {
     /**
      * Register the gallery block
      */

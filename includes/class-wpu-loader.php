@@ -2,6 +2,11 @@
 /**
  * Register all actions and filters for the plugin
  */
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
 class WPU_Loader {
     /**
      * The array of actions registered with WordPress.
@@ -88,12 +93,15 @@ class WPU_Loader {
         $this->add_action('admin_enqueue_scripts', $plugin_admin, 'enqueue_styles');
         $this->add_action('admin_menu', $plugin_admin, 'add_admin_menu');
         $this->add_action('admin_init', $plugin_admin, 'register_settings');
+        $this->add_action('admin_init', $plugin_admin, 'handle_photo_actions');
+        $this->add_action('admin_notices', $plugin_admin, 'display_admin_notices');
 
         // Initialize uploader block
         $uploader = new WPU_Uploader();
         $this->add_action('init', $uploader, 'register_block');
         $this->add_action('wp_ajax_wpu_upload_photos', $uploader, 'handle_upload');
         $this->add_action('wp_ajax_nopriv_wpu_upload_photos', $uploader, 'handle_upload');
+        $this->add_action('wp_enqueue_scripts', $uploader, 'enqueue_scripts');
 
         // Initialize gallery block
         $gallery = new WPU_Gallery();

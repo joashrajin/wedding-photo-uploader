@@ -4,6 +4,11 @@
  *
  * @return bool
  */
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
 function wpu_check_requirements() {
     $requirements_met = true;
     $messages = array();

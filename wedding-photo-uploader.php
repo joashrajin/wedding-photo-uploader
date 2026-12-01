@@ -8,8 +8,8 @@
  * Requires PHP: 7.4
  * Author: Joash Rajin
  * Author URI: https://joashrajin.com
- * License: GPL-2.0+
- * License URI: http://www.gnu.org/licenses/gpl-2.0.txt
+ * License: GPL-2.0-or-later
+ * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: wedding-photo-uploader
  * Domain Path: /languages
  *
@@ -60,6 +60,11 @@ register_deactivation_hook(__FILE__, 'deactivate_wedding_photo_uploader');
 require_once WPU_PLUGIN_DIR . 'includes/class-wpu-activator.php';
 add_action('plugins_loaded', array('WPU_Activator', 'maybe_upgrade'), 5);
 
+require_once WPU_PLUGIN_DIR . 'includes/requirements.php';
+if (!wpu_check_requirements()) {
+    return;
+}
+
 /**
  * The core plugin class that is used to define internationalization,
  * admin-specific hooks, and public-facing site hooks.
@@ -80,12 +85,6 @@ function run_wedding_photo_uploader() {
 }
 
 run_wedding_photo_uploader();
-
-// Check requirements
-require_once WPU_PLUGIN_DIR . 'includes/requirements.php';
-if (!wpu_check_requirements()) {
-    return;
-}
 
 // Note: this plugin intentionally does NOT override server PHP limits
 // (upload_max_filesize, post_max_size, memory_limit, max_execution_time) at

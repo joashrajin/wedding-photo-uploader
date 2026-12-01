@@ -239,6 +239,7 @@ class WPU_Security {
         }
 
         update_attached_file($attachment_id, $dest);
+        self::delete_resized_copies($attachment_id, $file);
         wp_delete_file($file);
 
         wp_update_post(array(
@@ -253,6 +254,44 @@ class WPU_Security {
             wp_update_attachment_metadata($attachment_id, $meta);
         }
         return true;
+    }
+
+    /**
+     * Remove intermediate sizes and the unscaled original left beside a pending file.
+     *
+     * @param int    $attachment_id Attachment ID.
+     * @param string $original_file Absolute path of the file being moved.
+     */
+    private static function delete_resized_copies($attachment_id, $original_file) {
+        $meta = wp_get_attachment_metadata($attachment_id);
+        if (!is_array($meta)) {
+            return;
+        }
+
+        $dir = wp_normalize_path(dirname($original_file));
+        $names = array();
+        if (!empty($meta['sizes']) && is_array($meta['sizes'])) {
+            foreach ($meta['sizes'] as $size) {
+                if (is_array($size) && !empty($size['file'])) {
+                    $names[] = $size['file'];
+                }
+            }
+        }
+        if (!empty($meta['original_image'])) {
+            $names[] = $meta['original_image'];
+        }
+
+        $original_normalized = wp_normalize_path($original_file);
+        foreach ($names as $name) {
+            $name = wp_basename($name);
+            if ('' === $name) {
+                continue;
+            }
+            $path = $dir . '/' . $name;
+            if (is_file($path) && wp_normalize_path($path) !== $original_normalized) {
+                wp_delete_file($path);
+            }
+        }
     }
 
     /**

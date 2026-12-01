@@ -46,8 +46,9 @@ The plugin provides two blocks (no shortcodes are required):
 
 = What file types can guests upload? =
 
-Photos (including HEIF/HEIC) and videos. Allowed types and per-type size limits
-are configurable in the plugin settings.
+Photos (JPEG, PNG, GIF, WebP, and HEIC/HEIF) and videos (MP4, MOV, AVI, MKV, and WebM).
+Photo and video size limits, and how many files one guest may send, are set in
+the plugin settings. The list of file types is fixed.
 
 = Do uploads appear immediately? =
 
@@ -83,6 +84,21 @@ remain in the stored file.
 
 **Videos:** metadata (including location) is **not** stripped. Use a separate
 workflow or tool if you need video metadata removed before guests upload.
+
+== Privacy ==
+
+Guest uploads store two pieces of personal data in your site's database:
+
+* The name the guest types into the upload form. After you approve an item, that name is shown on the gallery.
+* A one-way hash of the guest's IP address, created with WordPress's `wp_hash()`. The raw IP address is not stored.
+
+Both are used only to enforce upload quotas and to moderate submissions. They are not sent to the plugin author or to any other server.
+
+A row, including the name and the hashed IP, is removed when that upload is rejected or deleted. Every row is removed when the plugin is uninstalled. Hashed addresses on uploads you approve stay until that item is deleted or the plugin is uninstalled, because the quota counts those rows.
+
+Video files are stored as uploaded, so they can still contain location and other metadata. Photo metadata is removed when the server can re-save the image. HEIC/HEIF metadata is removed only when Imagick can read that format.
+
+If you use this plugin, say this in your site's privacy policy. The same text is suggested under **Settings → Privacy**.
 
 == Changelog ==
 
