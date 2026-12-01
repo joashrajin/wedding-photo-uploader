@@ -17,6 +17,7 @@ function wpu_check_requirements() {
 	if ( version_compare( PHP_VERSION, '7.4', '<' ) ) {
 		$requirements_met = false;
 		$messages[]       = sprintf(
+			/* translators: %s: current PHP version */
 			__( 'Wedding Photo Uploader requires PHP version 7.4 or higher. Current version: %s', 'wedding-photo-uploader' ),
 			PHP_VERSION
 		);
@@ -26,6 +27,7 @@ function wpu_check_requirements() {
 	if ( version_compare( $GLOBALS['wp_version'], '5.8', '<' ) ) {
 		$requirements_met = false;
 		$messages[]       = sprintf(
+			/* translators: %s: current WordPress version */
 			__( 'Wedding Photo Uploader requires WordPress version 5.8 or higher. Current version: %s', 'wedding-photo-uploader' ),
 			$GLOBALS['wp_version']
 		);

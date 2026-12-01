@@ -260,34 +260,44 @@ class WPU_Gallery {
 		// Sanitize and validate attributes
 		$attributes = $this->sanitize_attributes( $attributes );
 
-		// Get approved photos and videos
 		global $wpdb;
-		$table_name = $wpdb->prefix . 'wedding_photos';
 
-		// Build WHERE clause for filtering
-		$where_conditions = array( "wp.status = 'approved'" );
-		$query_params     = array();
-
-		// Add file type filter
-		if ( $attributes['filterType'] !== 'both' ) {
-			$where_conditions[] = 'wp.file_type = %s';
-			$query_params[]     = $attributes['filterType'];
+		$filter = $attributes['filterType'];
+		if ( ! in_array( $filter, array( 'photo', 'video', 'both' ), true ) ) {
+			$filter = 'both';
 		}
 
-		// Build ORDER BY clause
+		// ORDER BY cannot be a placeholder. Only the fixed clauses from get_order_by_clause() are allowed.
 		$order_by = $this->get_order_by_clause( $attributes['sortBy'] );
+		$allowed_orders = array(
+			'wp.date_uploaded ASC',
+			'wp.date_uploaded DESC',
+			'wp.uploader_name ASC',
+			'wp.uploader_name DESC',
+			'wp.filename ASC',
+			'wp.filename DESC',
+		);
+		if ( ! in_array( $order_by, $allowed_orders, true ) ) {
+			$order_by = 'wp.date_uploaded DESC';
+		}
 
-		// Build complete query
-		$query = "SELECT wp.id, wp.image_id, wp.uploader_name, wp.date_uploaded, wp.file_type 
-                 FROM $table_name wp 
-                 WHERE " . implode( ' AND ', $where_conditions ) . ' 
-                 ORDER BY ' . $order_by;
-
-		// Execute query
-		if ( ! empty( $query_params ) ) {
-			$items = $wpdb->get_results( $wpdb->prepare( $query, $query_params ) );
+		if ( 'both' === $filter ) {
+			$items = $wpdb->get_results(
+				$wpdb->prepare(
+					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- prefix is trusted; ORDER BY is an allowlisted literal.
+					"SELECT wp.id, wp.image_id, wp.uploader_name, wp.date_uploaded, wp.file_type FROM {$wpdb->prefix}wedding_photos wp WHERE wp.status = %s ORDER BY {$order_by}",
+					'approved'
+				)
+			);
 		} else {
-			$items = $wpdb->get_results( $query );
+			$items = $wpdb->get_results(
+				$wpdb->prepare(
+					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- prefix is trusted; ORDER BY is an allowlisted literal.
+					"SELECT wp.id, wp.image_id, wp.uploader_name, wp.date_uploaded, wp.file_type FROM {$wpdb->prefix}wedding_photos wp WHERE wp.status = %s AND wp.file_type = %s ORDER BY {$order_by}",
+					'approved',
+					$filter
+				)
+			);
 		}
 
 		if ( empty( $items ) ) {
@@ -320,19 +330,17 @@ class WPU_Gallery {
 							continue;
 						}
 
-						$caption = esc_attr(
-							sprintf(
-							/* translators: %s: Uploader's name */
-								__( 'Video by %s', 'wedding-photo-uploader' ),
-								$item->uploader_name
-							)
+						$caption = sprintf(
+							/* translators: %s: uploader name */
+							__( 'Video by %s', 'wedding-photo-uploader' ),
+							$item->uploader_name
 						);
 						?>
 						<div class="gallery-item video-item" data-type="video">
 													<div class="video-container" 
 							data-video-url="<?php echo esc_url( $video_url ); ?>"
 							data-video-type="<?php echo esc_attr( $this->get_browser_compatible_mime_type( get_post_mime_type( $item->image_id ) ) ); ?>"
-							data-caption="<?php echo $caption; ?>">
+							data-caption="<?php echo esc_attr( $caption ); ?>">
 							<div class="video-thumbnail" style="width: 100%; height: 100%; background: #000; position: relative; cursor: pointer;">
 								<video preload="metadata" style="width: 100%; height: 100%; object-fit: cover;" muted onclick="return false;">
 									<source src="<?php echo esc_url( $video_url ); ?>" type="<?php echo esc_attr( $this->get_browser_compatible_mime_type( get_post_mime_type( $item->image_id ) ) ); ?>">
@@ -367,20 +375,18 @@ class WPU_Gallery {
 							continue;
 						}
 
-						$caption = esc_attr(
-							sprintf(
-							/* translators: %s: Uploader's name */
-								__( 'Photo by %s', 'wedding-photo-uploader' ),
-								$item->uploader_name
-							)
+						$caption = sprintf(
+							/* translators: %s: uploader name */
+							__( 'Photo by %s', 'wedding-photo-uploader' ),
+							$item->uploader_name
 						);
 						?>
 						<div class="gallery-item photo-item" data-type="photo">
 							<a href="<?php echo esc_url( $full_image[0] ); ?>" 
 								class="gallery-image"
-								data-caption="<?php echo $caption; ?>">
+								data-caption="<?php echo esc_attr( $caption ); ?>">
 								<img src="<?php echo esc_url( $image[0] ); ?>" 
-									alt="<?php echo $caption; ?>"
+									alt="<?php echo esc_attr( $caption ); ?>"
 									width="<?php echo esc_attr( $image[1] ); ?>"
 									height="<?php echo esc_attr( $image[2] ); ?>"
 									loading="lazy">
