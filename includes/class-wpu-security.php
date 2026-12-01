@@ -22,9 +22,9 @@ class WPU_Security {
     public function __construct() {
         add_filter('upload_dir', array($this, 'maybe_use_wedding_upload_dir'));
         add_filter('rest_attachment_query', array($this, 'exclude_guest_attachments_from_rest'), 10, 2);
-        add_filter('rest_prepare_attachment', array($this, 'hide_guest_attachment_in_rest'), 10, 3);
+        add_filter('rest_request_before_callbacks', array($this, 'block_pending_guest_attachment_rest'), 10, 3);
         add_filter('ajax_query_attachments_args', array($this, 'exclude_guest_from_media_library'));
-        add_action('wp_delete_attachment', array($this, 'delete_wedding_photos_row'), 10, 2);
+        add_action('delete_attachment', array($this, 'delete_wedding_photos_row'), 10, 2);
         add_action('wp_ajax_wpu_preview_media', array($this, 'serve_admin_preview'));
     }
 
@@ -203,13 +203,22 @@ class WPU_Security {
      * @return bool
      */
     public static function publish_guest_attachment($attachment_id) {
-        $file = get_attached_file($attachment_id);
-        if (!$file || !file_exists($file)) {
+        $attachment_id = absint($attachment_id);
+        if ($attachment_id < 1) {
+            return false;
+        }
+
+        if (!self::should_relocate_on_approve($attachment_id)) {
             wp_update_post(array(
                 'ID'          => $attachment_id,
                 'post_status' => 'inherit',
             ));
             update_post_meta($attachment_id, self::GUEST_META_KEY, 'approved');
+            return true;
+        }
+
+        $file = get_attached_file($attachment_id);
+        if (!$file || !file_exists($file)) {
             return false;
         }
 
@@ -251,12 +260,30 @@ class WPU_Security {
      *
      * @param int $image_id Attachment post ID.
      */
+    /**
+     * Remove plugin table row(s) for an attachment ID.
+     *
+     * @param int $image_id Attachment post ID.
+     */
+    public static function delete_wedding_photos_row_by_image_id($image_id) {
+        $image_id = absint($image_id);
+        if ($image_id < 1) {
+            return;
+        }
+        global $wpdb;
+        $table = $wpdb->prefix . 'wedding_photos';
+        $wpdb->delete($table, array('image_id' => $image_id), array('%d'));
+    }
+
     public static function delete_guest_attachment($image_id) {
         $image_id = absint($image_id);
         if ($image_id < 1) {
             return;
         }
-        wp_delete_attachment($image_id, true);
+        if (get_post($image_id)) {
+            wp_delete_attachment($image_id, true);
+        }
+        self::delete_wedding_photos_row_by_image_id($image_id);
     }
 
     /**
@@ -282,17 +309,40 @@ class WPU_Security {
     }
 
     /**
-     * @param WP_REST_Response $response Response.
-     * @param WP_Post          $post     Attachment post.
-     * @param WP_REST_Request  $request  Request.
-     * @return WP_REST_Response|WP_Error
+     * Block single-item REST access to pending guest attachments for non-moderators.
+     *
+     * @param WP_REST_Response|WP_Error|null $result  Response to replace the requested version.
+     * @param WP_REST_Server                 $server  Server instance.
+     * @param WP_REST_Request                $request Request used to generate the response.
+     * @return WP_REST_Response|WP_Error|null
      */
-    public function hide_guest_attachment_in_rest($response, $post, $request) {
-        $flag = get_post_meta($post->ID, self::GUEST_META_KEY, true);
-        if ($flag && 'approved' !== $flag) {
-            return new WP_Error('rest_forbidden', __('Media is not available.', 'wedding-photo-uploader'), array('status' => 403));
+    public function block_pending_guest_attachment_rest($result, $server, $request) {
+        if (null !== $result) {
+            return $result;
         }
-        return $response;
+        if (!($request instanceof WP_REST_Request)) {
+            return $result;
+        }
+        if ('GET' !== $request->get_method()) {
+            return $result;
+        }
+        $route = $request->get_route();
+        if (!preg_match('#^/wp/v2/media/(\d+)$#', $route, $matches)) {
+            return $result;
+        }
+        if (current_user_can('manage_options')) {
+            return $result;
+        }
+        $attachment_id = absint($matches[1]);
+        $flag          = get_post_meta($attachment_id, self::GUEST_META_KEY, true);
+        if ($flag && 'approved' !== $flag) {
+            return new WP_Error(
+                'rest_forbidden',
+                __('Media is not available.', 'wedding-photo-uploader'),
+                array('status' => 403)
+            );
+        }
+        return $result;
     }
 
     /**
@@ -326,9 +376,38 @@ class WPU_Security {
         if (!$post || 'attachment' !== $post->post_type) {
             return;
         }
-        global $wpdb;
-        $table = $wpdb->prefix . 'wedding_photos';
-        $wpdb->delete($table, array('image_id' => $post_id), array('%d'));
+        self::delete_wedding_photos_row_by_image_id($post_id);
+    }
+
+    /**
+     * Whether approve should copy the file out of wedding-photos (1.3.0+ guest uploads).
+     *
+     * @param int $attachment_id Attachment ID.
+     * @return bool
+     */
+    public static function should_relocate_on_approve($attachment_id) {
+        if (self::is_protected_guest_attachment($attachment_id)) {
+            return true;
+        }
+        return self::attachment_file_in_wedding_photos($attachment_id);
+    }
+
+    /**
+     * @param int $attachment_id Attachment ID.
+     * @return bool
+     */
+    private static function attachment_file_in_wedding_photos($attachment_id) {
+        $file = get_attached_file($attachment_id);
+        if (!$file) {
+            return false;
+        }
+        $upload = wp_upload_dir();
+        if (empty($upload['basedir'])) {
+            return false;
+        }
+        $normalized = wp_normalize_path($file);
+        $base       = wp_normalize_path(trailingslashit($upload['basedir']));
+        return strpos($normalized, $base . 'wedding-photos/') === 0;
     }
 
     /**

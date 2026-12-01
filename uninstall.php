@@ -26,6 +26,18 @@ if (is_array($active_plugins)) {
 // Remove plugin options and settings
 delete_option('wpu_version');
 delete_option('wpu_settings');
+delete_transient('wpu_upgrade_backoff');
+
+// Rate-limit, schema, and notification transients (dynamic suffixes).
+$wpdb->query(
+    "DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_wpu_u_rl_%' OR option_name LIKE '_transient_timeout_wpu_u_rl_%'"
+);
+$wpdb->query(
+    "DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_wpu_schema_ok_%' OR option_name LIKE '_transient_timeout_wpu_schema_ok_%'"
+);
+$wpdb->query(
+    "DELETE FROM {$wpdb->options} WHERE option_name = '_transient_wpu_upload_notified' OR option_name = '_transient_timeout_wpu_upload_notified'"
+);
 
 // Remove plugin tables
 $table_name = $wpdb->prefix . 'wedding_photos';

@@ -137,7 +137,9 @@ class WPU_Admin {
 
         if ('approve' === $action) {
             if ($current_status !== 'approved') {
-                WPU_Security::publish_guest_attachment((int) $row->image_id);
+                if (!WPU_Security::publish_guest_attachment((int) $row->image_id)) {
+                    wp_die(__('Could not publish media. The item was not approved.', 'wedding-photo-uploader'));
+                }
                 $result = $wpdb->update(
                     $table_name,
                     array('status' => 'approved'),
@@ -400,7 +402,7 @@ class WPU_Admin {
             $out['notification_email'] = $email ? $email : get_option('admin_email');
         }
         if (isset($input['max_file_size'])) {
-            $out['max_file_size'] = max(1, min(100, absint($input['max_file_size'])));
+            $out['max_file_size'] = max(1, min(500, absint($input['max_file_size'])));
         }
         if (isset($input['video_max_size'])) {
             $out['video_max_size'] = max(1, min(500, absint($input['video_max_size'])));
@@ -469,8 +471,8 @@ class WPU_Admin {
         $options = get_option('wpu_settings', array());
         $value = isset($options['max_file_size']) ? absint($options['max_file_size']) : 50;
         ?>
-        <input type="number" name="wpu_settings[max_file_size]" value="<?php echo esc_attr($value); ?>" min="1" max="100" class="small-text">
-        <p class="description"><?php esc_html_e('Maximum size in megabytes for an uploaded photo (1–100).', 'wedding-photo-uploader'); ?></p>
+        <input type="number" name="wpu_settings[max_file_size]" value="<?php echo esc_attr($value); ?>" min="1" max="500" class="small-text">
+        <p class="description"><?php esc_html_e('Maximum size in megabytes for an uploaded photo (1–500).', 'wedding-photo-uploader'); ?></p>
         <?php
     }
 

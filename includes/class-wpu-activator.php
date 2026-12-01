@@ -46,11 +46,10 @@ class WPU_Activator {
 
         require_once WPU_PLUGIN_DIR . 'includes/class-wpu-security.php';
 
-        $current_version = get_option('wpu_version', '');
-        if (!is_string($current_version) || '' === $current_version) {
-            $current_version = '0';
-        }
-        $needs_migrations = version_compare($current_version, WPU_VERSION, '<');
+        $stored_version  = get_option('wpu_version');
+        $is_fresh_install = (false === $stored_version || '' === $stored_version);
+        $current_version  = is_string($stored_version) && '' !== $stored_version ? $stored_version : '0';
+        $needs_migrations = !$is_fresh_install && version_compare($current_version, WPU_VERSION, '<');
 
         $table_name = $wpdb->prefix . 'wedding_photos';
         $charset_collate = $wpdb->get_charset_collate();
@@ -79,10 +78,6 @@ class WPU_Activator {
             return;
         }
 
-        if ($needs_migrations) {
-            self::handle_version_upgrade($current_version);
-        }
-
         $existing_settings = get_option('wpu_settings');
         if (!$existing_settings) {
             $default_options = array(
@@ -100,6 +95,10 @@ class WPU_Activator {
                 'default_gallery_sort' => 'date_desc',
             );
             add_option('wpu_settings', $default_options);
+        }
+
+        if ($needs_migrations) {
+            self::handle_version_upgrade($current_version);
         }
 
         $upload_dir = wp_upload_dir();
@@ -136,12 +135,13 @@ class WPU_Activator {
     private static function uploader_ip_column_usable() {
         global $wpdb;
         $table = $wpdb->prefix . 'wedding_photos';
+        $prev_show = $wpdb->show_errors;
         $wpdb->hide_errors();
         $wpdb->last_error = '';
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $wpdb->query("SELECT uploader_ip FROM `$table` LIMIT 0");
         $ok = '' === $wpdb->last_error;
-        $wpdb->show_errors();
+        $wpdb->show_errors = $prev_show;
         return $ok;
     }
 
@@ -156,28 +156,28 @@ class WPU_Activator {
         }
 
         global $wpdb;
-        $table = $wpdb->prefix . 'wedding_photos';
-
+        $table     = $wpdb->prefix . 'wedding_photos';
+        $prev_show = $wpdb->show_errors;
         $wpdb->hide_errors();
         $wpdb->last_error = '';
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $wpdb->query("ALTER TABLE $table ADD COLUMN uploader_ip varchar(64) DEFAULT '' NOT NULL");
 
         if ('' !== $wpdb->last_error && !self::is_duplicate_column_error($wpdb->last_error)) {
-            $wpdb->show_errors();
+            $wpdb->show_errors = $prev_show;
             return false;
         }
         $wpdb->last_error = '';
 
         if (!self::uploader_ip_column_usable()) {
-            $wpdb->show_errors();
+            $wpdb->show_errors = $prev_show;
             return false;
         }
 
         // Best-effort widen legacy varchar(45); ignore failures (e.g. SQLite).
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $wpdb->query("ALTER TABLE $table MODIFY uploader_ip varchar(64) DEFAULT '' NOT NULL");
-        $wpdb->show_errors();
+        $wpdb->show_errors = $prev_show;
 
         return self::uploader_ip_column_usable();
     }
