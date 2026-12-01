@@ -24,11 +24,11 @@ function wpu_check_requirements() {
 	}
 
 	// Check WordPress version
-	if ( version_compare( $GLOBALS['wp_version'], '5.8', '<' ) ) {
+	if ( version_compare( $GLOBALS['wp_version'], '6.3', '<' ) ) {
 		$requirements_met = false;
 		$messages[]       = sprintf(
 			/* translators: %s: current WordPress version */
-			__( 'Wedding Photo Uploader requires WordPress version 5.8 or higher. Current version: %s', 'wedding-photo-uploader' ),
+			__( 'Wedding Photo Uploader requires WordPress version 6.3 or higher. Current version: %s', 'wedding-photo-uploader' ),
 			$GLOBALS['wp_version']
 		);
 	}

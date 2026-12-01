@@ -4,7 +4,7 @@
  * Plugin URI: https://github.com/joashrajin/wedding-photo-uploader
  * Description: A WordPress plugin that allows wedding guests to upload their photos and videos. Features include photo/video moderation, gallery display with filtering, and email notifications.
  * Version: 1.3.0
- * Requires at least: 5.8
+ * Requires at least: 6.3
  * Requires PHP: 7.4
  * Author: Joash Rajin
  * Author URI: https://joashrajin.com

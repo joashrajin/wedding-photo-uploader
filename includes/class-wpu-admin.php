@@ -328,9 +328,13 @@ class WPU_Admin {
 			return;
 		}
 
-		$content  = '<p>' . esc_html__( 'Wedding Photo Uploader stores the name a guest types into the upload form, and a one-way hash of that guest\'s IP address created with wp_hash(). The raw IP address is not stored. Approved names are shown on the gallery.', 'wedding-photo-uploader' ) . '</p>';
-		$content .= '<p>' . esc_html__( 'The name and hashed IP are used only to enforce upload quotas and to moderate submissions. They are not sent to the plugin author or to any other server.', 'wedding-photo-uploader' ) . '</p>';
-		$content .= '<p>' . esc_html__( 'A row, including the name and hashed IP, is removed when that upload is rejected or deleted, and every row is removed when the plugin is uninstalled. Hashed addresses on approved uploads stay until that item is deleted or the plugin is uninstalled, because quotas count those rows.', 'wedding-photo-uploader' ) . '</p>';
+		$content  = '<p>' . esc_html__( 'Wedding Photo Uploader stores the name a guest types into the upload form. The name is used to moderate the upload and, after approval, to credit that person in the gallery.', 'wedding-photo-uploader' ) . '</p>';
+		$content .= '<p>' . esc_html__( 'It also stores a one-way hash of the guest IP address from wpu_hash_client_ip(), which uses wp_hash(). The raw IP address is not stored. The hash on each upload row is used for quotas.', 'wedding-photo-uploader' ) . '</p>';
+		$content .= '<p>' . esc_html__( 'Rate-limit counters are transients. Each key starts with wpu_u_rl_ and contains the first 32 characters of that same hash, not the raw IP. They expire on their own. The daily counter is the longest and is deleted within about 25 hours.', 'wedding-photo-uploader' ) . '</p>';
+		$content .= '<p>' . esc_html__( 'The photo or video, and the original filename without its extension, are kept as a Media Library attachment. The filename is the attachment title. Approved files are public. Pending files stay private until you approve them. Uninstalling the plugin leaves every attachment and its file in place.', 'wedding-photo-uploader' ) . '</p>';
+		$content .= '<p>' . esc_html__( 'The guest name and the hashed IP are used to enforce upload quotas, to moderate submissions, and to credit the uploader in the gallery. They are not sent to the plugin author or to any other server.', 'wedding-photo-uploader' ) . '</p>';
+		$content .= '<p>' . esc_html__( 'The notification email does not include the guest name, the filename, or an IP address. By default the subject is the site name plus a short notice, and the body is only a count of items waiting for review and a link to the moderation screen.', 'wedding-photo-uploader' ) . '</p>';
+		$content .= '<p>' . esc_html__( 'The database row, including the name and the hashed IP, is removed when that upload is rejected or deleted, and every row is removed on uninstall. The media files remain.', 'wedding-photo-uploader' ) . '</p>';
 		$content .= '<p>' . esc_html__( 'Video files keep their metadata, which can include location. Photo metadata is removed when the server can re-save the image. HEIC/HEIF metadata is removed only when Imagick can read that format.', 'wedding-photo-uploader' ) . '</p>';
 		$content .= '<p>' . esc_html__( 'If you use this plugin, mention this collection in your site privacy policy.', 'wedding-photo-uploader' ) . '</p>';
 

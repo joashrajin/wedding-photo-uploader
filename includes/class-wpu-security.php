@@ -116,10 +116,10 @@ class WPU_Security {
 		$content .= "        Require all denied\n";
 		$content .= "    </IfModule>\n";
 		$content .= "</FilesMatch>\n";
-        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
 		file_put_contents( $dir . '/.htaccess', $content );
 		if ( ! file_exists( $dir . '/index.php' ) ) {
-            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
 			file_put_contents( $dir . '/index.php', "<?php\n// Silence is golden.\n" );
 		}
 	}
@@ -489,7 +489,7 @@ class WPU_Security {
 		header( 'Content-Type: ' . $mime );
 		header( 'Content-Disposition: inline; filename="' . sanitize_file_name( basename( $file ) ) . '"' );
 		header( 'Content-Length: ' . filesize( $file ) );
-        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile
 		readfile( $file );
 		exit;
 	}

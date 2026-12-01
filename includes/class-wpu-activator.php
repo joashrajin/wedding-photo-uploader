@@ -85,7 +85,7 @@ class WPU_Activator {
 			$default_options = array(
 				'max_file_size'          => 200,
 				'max_files'              => 200,
-				'allowed_types'          => array( 'jpg', 'jpeg', 'png', 'heif', 'heic', 'mp4', 'mov', 'avi', 'mkv', 'webm' ),
+				'allowed_types'          => array( 'jpg', 'jpeg', 'png', 'gif', 'webp', 'heif', 'heic', 'mp4', 'mov', 'avi', 'mkv', 'webm' ),
 				'notification_email'     => get_option( 'admin_email' ),
 				'upload_path'            => 'wedding-photos',
 				'gallery_columns'        => 3,
@@ -111,7 +111,7 @@ class WPU_Activator {
 			}
 			WPU_Security::write_protected_htaccess( $wpu_upload_dir );
 			if ( ! file_exists( $wpu_upload_dir . '/index.php' ) ) {
-                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
 				file_put_contents( $wpu_upload_dir . '/index.php', "<?php\n// Silence is golden.\n" );
 			}
 		}
@@ -345,7 +345,7 @@ class WPU_Activator {
 			$new_settings     = array_merge(
 				$current_settings,
 				array(
-					'allowed_types'          => array( 'jpg', 'jpeg', 'png', 'heif', 'heic', 'mp4', 'mov', 'avi', 'mkv', 'webm' ),
+					'allowed_types'          => array( 'jpg', 'jpeg', 'png', 'gif', 'webp', 'heif', 'heic', 'mp4', 'mov', 'avi', 'mkv', 'webm' ),
 					'enable_video_uploads'   => true,
 					'video_max_size'         => 500,
 					'default_gallery_filter' => 'both',
@@ -381,6 +381,17 @@ class WPU_Activator {
 				if ( file_exists( $wpu_upload_dir ) ) {
 					WPU_Security::write_protected_htaccess( $wpu_upload_dir );
 				}
+			}
+			$settings = get_option( 'wpu_settings', array() );
+			if ( is_array( $settings ) ) {
+				$types = ( isset( $settings['allowed_types'] ) && is_array( $settings['allowed_types'] ) ) ? $settings['allowed_types'] : array();
+				foreach ( array( 'gif', 'webp' ) as $ext ) {
+					if ( ! in_array( $ext, $types, true ) ) {
+						$types[] = $ext;
+					}
+				}
+				$settings['allowed_types'] = $types;
+				update_option( 'wpu_settings', $settings );
 			}
 		}
 

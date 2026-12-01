@@ -409,7 +409,40 @@ if ( ! in_array( $current_tab, $valid_tabs, true ) ) {
 						</tr>
 					</thead>
 					<tbody>
-						<?php foreach ( $photos as $photo ) : ?>
+						<?php
+						foreach ( $photos as $photo ) :
+							$photo_alt   = sprintf(
+									/* translators: %s: uploader name */
+									__( 'Photo by %s', 'wedding-photo-uploader' ),
+									$photo->uploader_name
+							);
+							$approve_url = wp_nonce_url(
+									add_query_arg(
+										array(
+											'action'   => 'approve',
+											'photo_id' => $photo->id,
+											'tab'      => $current_tab,
+											'page'     => 'wedding-photo-uploader',
+										),
+										admin_url( 'admin.php' )
+									),
+									'wpu_photo_action',
+									'_wpnonce'
+							);
+							$reject_url  = wp_nonce_url(
+									add_query_arg(
+										array(
+											'action'   => 'reject',
+											'photo_id' => $photo->id,
+											'tab'      => $current_tab,
+											'page'     => 'wedding-photo-uploader',
+										),
+										admin_url( 'admin.php' )
+									),
+									'wpu_photo_action',
+									'_wpnonce'
+							);
+							?>
 							<tr>
 								<th scope="row" class="check-column">
 									<input type="checkbox" name="photo_ids[]" value="<?php echo esc_attr( $photo->id ); ?>">
@@ -433,21 +466,7 @@ if ( ! in_array( $current_tab, $valid_tabs, true ) ) {
 											$preview_url = WPU_Security::get_moderation_media_url( $photo->image_id );
 										?>
 										<a href="javascript:void(0);" class="wpu-thumbnail-preview" data-full="<?php echo esc_url( $preview_url ); ?>">
-											<img src="<?php echo esc_url( $preview_url ); ?>"
-												width="100"
-												height="100"
-												alt="
-												<?php
-													echo esc_attr(
-														sprintf(
-														/* translators: %s: uploader name */
-															__( 'Photo by %s', 'wedding-photo-uploader' ),
-															$photo->uploader_name
-														)
-													);
-												?>
-														"
-												style="object-fit: cover;">
+											<img src="<?php echo esc_url( $preview_url ); ?>" width="100" height="100" alt="<?php echo esc_attr( $photo_alt ); ?>" style="object-fit: cover;">
 										</a>
 											<?php
 									} else {
@@ -456,21 +475,7 @@ if ( ! in_array( $current_tab, $valid_tabs, true ) ) {
 										if ( $thumbnail && $full_image ) :
 											?>
 										<a href="javascript:void(0);" class="wpu-thumbnail-preview" data-full="<?php echo esc_url( $full_image[0] ); ?>">
-											<img src="<?php echo esc_url( $thumbnail[0] ); ?>"
-												width="100"
-												height="100"
-												alt="
-												<?php
-												echo esc_attr(
-													sprintf(
-													/* translators: %s: uploader name */
-														__( 'Photo by %s', 'wedding-photo-uploader' ),
-														$photo->uploader_name
-													)
-												);
-												?>
-														"
-												style="object-fit: cover;">
+											<img src="<?php echo esc_url( $thumbnail[0] ); ?>" width="100" height="100" alt="<?php echo esc_attr( $photo_alt ); ?>" style="object-fit: cover;">
 										</a>
 												<?php
 											endif;
@@ -490,53 +495,11 @@ if ( ! in_array( $current_tab, $valid_tabs, true ) ) {
 								</td>
 								<td>
 														<?php if ( $photo->status !== 'approved' ) : ?>
-						<a href="
-															<?php
-															echo esc_url(
-																wp_nonce_url(
-																	add_query_arg(
-																		array(
-																			'action'   => 'approve',
-																			'photo_id' => $photo->id,
-																			'tab'      => $current_tab,
-																			'page'     => 'wedding-photo-uploader',
-																		),
-																		admin_url( 'admin.php' )
-																	),
-																	'wpu_photo_action',
-																	'_wpnonce'
-																)
-															);
-															?>
-									"
-							class="button button-primary">
-															<?php esc_html_e( 'Approve', 'wedding-photo-uploader' ); ?>
-						</a>
+						<a href="<?php echo esc_url( $approve_url ); ?>" class="button button-primary"><?php esc_html_e( 'Approve', 'wedding-photo-uploader' ); ?></a>
 					<?php endif; ?>
 					
 							<?php if ( $photo->status !== 'rejected' ) : ?>
-						<a href="
-								<?php
-								echo esc_url(
-									wp_nonce_url(
-										add_query_arg(
-											array(
-												'action'   => 'reject',
-												'photo_id' => $photo->id,
-												'tab'      => $current_tab,
-												'page'     => 'wedding-photo-uploader',
-											),
-											admin_url( 'admin.php' )
-										),
-										'wpu_photo_action',
-										'_wpnonce'
-									)
-								);
-								?>
-									"
-							class="button button-secondary">
-								<?php esc_html_e( 'Reject', 'wedding-photo-uploader' ); ?>
-						</a>
+						<a href="<?php echo esc_url( $reject_url ); ?>" class="button button-secondary"><?php esc_html_e( 'Reject', 'wedding-photo-uploader' ); ?></a>
 					<?php endif; ?>
 									
 									<?php if ( $photo->status === 'pending' ) : ?>

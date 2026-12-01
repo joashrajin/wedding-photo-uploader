@@ -56,40 +56,40 @@ class WPU_Uploader {
 
 		$declarations = array();
 		if ( ! empty( $attributes['backgroundColor'] ) ) {
-			$color = $this->sanitize_css_color( $attributes['backgroundColor'] );
-			if ( '' !== $color ) {
-				$declarations[] = 'background-color: ' . $color;
+			$token = $this->css_token( $attributes['backgroundColor'] );
+			if ( '' !== $token ) {
+				$declarations[] = 'background-color: ' . $token;
 			}
 		}
 		if ( ! empty( $attributes['textColor'] ) ) {
-			$color = $this->sanitize_css_color( $attributes['textColor'] );
-			if ( '' !== $color ) {
-				$declarations[] = 'color: ' . $color;
+			$token = $this->css_token( $attributes['textColor'] );
+			if ( '' !== $token ) {
+				$declarations[] = 'color: ' . $token;
 			}
 		}
 		if ( ! empty( $attributes['fontSize'] ) ) {
-			$font_size = $this->add_css_unit( $attributes['fontSize'] );
-			if ( '' !== $font_size ) {
-				$declarations[] = 'font-size: ' . $font_size;
+			$token = $this->css_token( $attributes['fontSize'] );
+			if ( '' !== $token ) {
+				$declarations[] = 'font-size: ' . $token;
 			}
 		}
 		if ( ! empty( $attributes['padding'] ) && is_array( $attributes['padding'] ) ) {
 			$padding = $attributes['padding'];
-			$top     = $this->add_css_unit( isset( $padding['top'] ) ? $padding['top'] : '' );
-			$right   = $this->add_css_unit( isset( $padding['right'] ) ? $padding['right'] : '' );
-			$bottom  = $this->add_css_unit( isset( $padding['bottom'] ) ? $padding['bottom'] : '' );
-			$left    = $this->add_css_unit( isset( $padding['left'] ) ? $padding['left'] : '' );
+			$top     = $this->css_token( isset( $padding['top'] ) ? $padding['top'] : '' );
+			$right   = $this->css_token( isset( $padding['right'] ) ? $padding['right'] : '' );
+			$bottom  = $this->css_token( isset( $padding['bottom'] ) ? $padding['bottom'] : '' );
+			$left    = $this->css_token( isset( $padding['left'] ) ? $padding['left'] : '' );
 			if ( '' !== $top && '' !== $right && '' !== $bottom && '' !== $left ) {
 				$declarations[] = 'padding: ' . $top . ' ' . $right . ' ' . $bottom . ' ' . $left;
 			}
 		}
 		if ( ! empty( $attributes['borderRadius'] ) ) {
-			$radius = $this->add_css_unit( $attributes['borderRadius'] );
-			if ( '' !== $radius ) {
-				$declarations[] = 'border-radius: ' . $radius;
+			$token = $this->css_token( $attributes['borderRadius'] );
+			if ( '' !== $token ) {
+				$declarations[] = 'border-radius: ' . $token;
 			}
 		}
-		$style_value = implode( '; ', $declarations );
+		$style_value = $this->filter_style_declarations( $declarations );
 
 		// Start output buffering
 		ob_start();
@@ -660,35 +660,65 @@ class WPU_Uploader {
 	}
 
 	/**
-	 * Accept only a number plus px, em, rem, or %. Bare numbers get px.
+	 * Keep a CSS token, adding px to a bare number.
 	 *
-	 * @param mixed $value Raw length.
-	 * @return string Safe CSS length, or an empty string.
+	 * Named colors, hsl(), var(), and clamp() are left intact for safecss_filter_attr().
+	 *
+	 * @param mixed $value Raw CSS token.
+	 * @return string
 	 */
-	private function add_css_unit( $value ) {
-		$value = strtolower( trim( (string) $value ) );
-		if ( ! preg_match( '/^([0-9]*\.?[0-9]+)(px|em|rem|%)?$/', $value, $matches ) ) {
+	private function css_token( $value ) {
+		$value = trim( (string) $value );
+		if ( '' === $value ) {
 			return '';
 		}
-		$unit = ( isset( $matches[2] ) && '' !== $matches[2] ) ? $matches[2] : 'px';
-		return $matches[1] . $unit;
+		if ( preg_match( '/^[0-9]*\.?[0-9]+$/', $value ) ) {
+			return $value . 'px';
+		}
+		return $value;
 	}
 
 	/**
-	 * Accept hex and rgb/rgba colors only.
+	 * Filter declarations through core safecss_filter_attr(), and keep hsl()/hsla() colors it drops.
 	 *
-	 * @param mixed $value Raw color.
-	 * @return string Safe CSS color, or an empty string.
+	 * @param string[] $declarations CSS declarations.
+	 * @return string
 	 */
-	private function sanitize_css_color( $value ) {
-		$value = trim( (string) $value );
-		if ( preg_match( '/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $value ) ) {
-			return $value;
+	private function filter_style_declarations( $declarations ) {
+		if ( empty( $declarations ) ) {
+			return '';
 		}
-		if ( preg_match( '/^rgba?\(\s*(?:[01]?\d?\d|2[0-4]\d|25[0-5])\s*,\s*(?:[01]?\d?\d|2[0-4]\d|25[0-5])\s*,\s*(?:[01]?\d?\d|2[0-4]\d|25[0-5])(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)$/', $value ) ) {
-			return $value;
+		if ( ! function_exists( 'safecss_filter_attr' ) ) {
+			require_once ABSPATH . 'wp-includes/kses.php';
 		}
-		return '';
+
+		$filtered = safecss_filter_attr( implode( '; ', $declarations ) );
+		$kept     = array();
+		if ( is_string( $filtered ) && '' !== trim( $filtered ) ) {
+			$kept = array_filter( array_map( 'trim', explode( ';', $filtered ) ) );
+		}
+
+		foreach ( $declarations as $declaration ) {
+			$declaration = trim( $declaration );
+			if ( $this->is_hsl_color_declaration( $declaration ) && ! in_array( $declaration, $kept, true ) ) {
+				$kept[] = $declaration;
+			}
+		}
+
+		return implode( '; ', $kept );
+	}
+
+	/**
+	 * hsl() and hsla() color values are not in core's function allow-list.
+	 *
+	 * @param string $declaration One CSS declaration.
+	 * @return bool
+	 */
+	private function is_hsl_color_declaration( $declaration ) {
+		return (bool) preg_match(
+			'/^(?:background-color|color)\s*:\s*hsla?\(\s*[0-9.]+\s*,\s*[0-9.]+%\s*,\s*[0-9.]+%(?:\s*,\s*(?:0|1|0?\.[0-9]+))?\s*\)$/i',
+			$declaration
+		);
 	}
 
 	/**
