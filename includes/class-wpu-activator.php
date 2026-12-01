@@ -7,19 +7,34 @@ class WPU_Activator {
      * Create necessary database tables and set up initial plugin options
      * Also handles version upgrades while preserving existing data
      */
-    public static function activate() {
+    /**
+     * Run on normal plugin updates (FTP, auto-update). Activation hook alone does not fire.
+     */
+    public static function maybe_upgrade() {
+        $stored = get_option('wpu_version');
+        if (is_string($stored) && $stored === WPU_VERSION) {
+            return;
+        }
+        self::run_install_steps(false);
+    }
+
+    /**
+     * @param bool $flush_rewrites Whether to flush rewrite rules (activation only).
+     */
+    private static function run_install_steps($flush_rewrites = false) {
         global $wpdb;
 
         require_once WPU_PLUGIN_DIR . 'includes/class-wpu-security.php';
 
-        // Check if this is an upgrade from a previous version
         $current_version = get_option('wpu_version', '');
-        $is_upgrade = !empty($current_version) && version_compare($current_version, WPU_VERSION, '<');
-        
-        // Create custom database table for wedding photos
+        if (!is_string($current_version) || '' === $current_version) {
+            $current_version = '0';
+        }
+        $needs_migrations = version_compare($current_version, WPU_VERSION, '<');
+
         $table_name = $wpdb->prefix . 'wedding_photos';
         $charset_collate = $wpdb->get_charset_collate();
-        
+
         $sql = "CREATE TABLE IF NOT EXISTS $table_name (
             id bigint(20) NOT NULL AUTO_INCREMENT,
             image_id bigint(20) NOT NULL,
@@ -34,20 +49,18 @@ class WPU_Activator {
             KEY status (status),
             KEY file_type (file_type)
         ) $charset_collate;";
-        
-        require_once(ABSPATH . 'wp-admin/includes/upgrade.php');
+
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         dbDelta($sql);
-        
-        // Handle version-specific upgrades
-        if ($is_upgrade) {
+
+        if ($needs_migrations) {
             self::handle_version_upgrade($current_version);
         }
-        
-        // Set default options (only if not already set)
+
         $existing_settings = get_option('wpu_settings');
         if (!$existing_settings) {
             $default_options = array(
-                'max_file_size' => 200, // MB
+                'max_file_size' => 200,
                 'max_files' => 200,
                 'allowed_types' => array('jpg', 'jpeg', 'png', 'heif', 'heic', 'mp4', 'mov', 'avi', 'mkv', 'webm'),
                 'notification_email' => get_option('admin_email'),
@@ -56,35 +69,35 @@ class WPU_Activator {
                 'gallery_gutter' => 20,
                 'show_uploader_info' => true,
                 'enable_video_uploads' => true,
-                'video_max_size' => 500, // MB - larger limit for videos
-                'default_gallery_filter' => 'both', // photos, videos, or both
-                'default_gallery_sort' => 'date_desc' // date_desc, date_asc, name_asc, name_desc
+                'video_max_size' => 500,
+                'default_gallery_filter' => 'both',
+                'default_gallery_sort' => 'date_desc',
             );
-            
             add_option('wpu_settings', $default_options);
         }
-        
-        // Update the version option
-        update_option('wpu_version', WPU_VERSION);
-        
-        // Create upload directory
-        $upload_dir = wp_upload_dir();
-        $wpu_upload_dir = $upload_dir['basedir'] . '/wedding-photos';
-        
-        if (!file_exists($wpu_upload_dir)) {
-            wp_mkdir_p($wpu_upload_dir);
-        }
-        
-        WPU_Security::write_protected_htaccess($wpu_upload_dir);
 
-        // Belt-and-braces guard against directory browsing where .htaccess is
-        // ignored (e.g. nginx).
-        if (!file_exists($wpu_upload_dir . '/index.php')) {
-            file_put_contents($wpu_upload_dir . '/index.php', "<?php\n// Silence is golden.\n");
+        $upload_dir = wp_upload_dir();
+        if (!empty($upload_dir['basedir'])) {
+            $wpu_upload_dir = $upload_dir['basedir'] . '/wedding-photos';
+            if (!file_exists($wpu_upload_dir)) {
+                wp_mkdir_p($wpu_upload_dir);
+            }
+            WPU_Security::write_protected_htaccess($wpu_upload_dir);
+            if (!file_exists($wpu_upload_dir . '/index.php')) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+                file_put_contents($wpu_upload_dir . '/index.php', "<?php\n// Silence is golden.\n");
+            }
         }
-        
-        // Flush rewrite rules
-        flush_rewrite_rules();
+
+        update_option('wpu_version', WPU_VERSION);
+
+        if ($flush_rewrites) {
+            flush_rewrite_rules();
+        }
+    }
+
+    public static function activate() {
+        self::run_install_steps(true);
     }
     
     /**

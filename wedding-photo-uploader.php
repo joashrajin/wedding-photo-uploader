@@ -57,6 +57,9 @@ function deactivate_wedding_photo_uploader() {
 register_activation_hook(__FILE__, 'activate_wedding_photo_uploader');
 register_deactivation_hook(__FILE__, 'deactivate_wedding_photo_uploader');
 
+require_once WPU_PLUGIN_DIR . 'includes/class-wpu-activator.php';
+add_action('plugins_loaded', array('WPU_Activator', 'maybe_upgrade'), 5);
+
 /**
  * The core plugin class that is used to define internationalization,
  * admin-specific hooks, and public-facing site hooks.

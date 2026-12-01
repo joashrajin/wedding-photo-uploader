@@ -40,8 +40,8 @@ moderation flow.
   old public URLs. Re-upload, reject/delete them, or run a one-time migration to
   mark attachments private and move files into `wedding-photos/` if you require
   retroactive privacy.
-- Deactivate/reactivate once (or re-save settings) so `wedding-photos/.htaccess` is
-  refreshed.
+- Migrations and `wedding-photos/.htaccess` refresh run on `plugins_loaded` when the
+  stored `wpu_version` differs — no manual reactivation required.
 - **Nginx:** deny direct access, e.g.
   `location ^~ /wp-content/uploads/wedding-photos/ { deny all; return 404; }`
 

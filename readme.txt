@@ -150,9 +150,10 @@ workflow or tool if you need video metadata removed before guests upload.
 == Upgrade Notice ==
 
 = 1.3.0 =
-Security update: guest uploads are private until approved. Deactivate/reactivate once
-to refresh wedding-photos/.htaccess. Pending media uploaded before this version may
-still be at old public URLs — review or migrate if needed.
+Security update: guest uploads are private until approved. Database and directory
+updates run automatically on plugin load — no deactivate/reactivate needed. Pending
+media uploaded before this version may still be at old public URLs — review or migrate
+if needed.
 
 = 1.2.0 =
 Adds email notifications to the site admin when new media is uploaded. Safe drop-in update.

@@ -446,8 +446,9 @@ class WPU_Uploader {
             return; // Rate limiting disabled via filter.
         }
 
+        $ip_key = wpu_hash_client_ip($ip);
         $bucket = (int) floor(time() / MINUTE_IN_SECONDS);
-        $key    = 'wpu_upload_rl_' . md5($ip) . '_' . $bucket;
+        $key    = 'wpu_u_rl_' . substr($ip_key, 0, 32) . '_' . $bucket;
         $count  = (int) get_transient($key);
 
         if ($count >= $max_per_minute) {
@@ -459,7 +460,7 @@ class WPU_Uploader {
         $max_per_hour = (int) apply_filters('wpu_upload_rate_limit_hourly', 120, $ip);
         if ($max_per_hour > 0) {
             $hour_bucket = (int) floor(time() / HOUR_IN_SECONDS);
-            $hour_key    = 'wpu_upload_rl_h_' . md5($ip) . '_' . $hour_bucket;
+            $hour_key    = 'wpu_u_rl_h_' . substr($ip_key, 0, 32) . '_' . $hour_bucket;
             $hour_count  = (int) get_transient($hour_key);
             if ($hour_count >= $max_per_hour) {
                 throw new Exception('Upload limit reached for your connection. Please try again later.');
@@ -470,7 +471,7 @@ class WPU_Uploader {
         $max_per_day = (int) apply_filters('wpu_upload_rate_limit_daily', 400, $ip);
         if ($max_per_day > 0) {
             $day_bucket = gmdate('Ymd');
-            $day_key    = 'wpu_upload_rl_d_' . md5($ip) . '_' . $day_bucket;
+            $day_key    = 'wpu_u_rl_d_' . substr($ip_key, 0, 32) . '_' . $day_bucket;
             $day_count  = (int) get_transient($day_key);
             if ($day_count >= $max_per_day) {
                 throw new Exception('Daily upload limit reached. Please try again tomorrow.');
