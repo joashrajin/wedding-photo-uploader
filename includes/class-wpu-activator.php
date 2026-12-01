@@ -11,10 +11,30 @@ class WPU_Activator {
      * Run on normal plugin updates (FTP, auto-update). Activation hook alone does not fire.
      */
     public static function maybe_upgrade() {
-        $stored = get_option('wpu_version');
+        $stored  = get_option('wpu_version');
+        $ok_flag = 'wpu_schema_ok_' . WPU_VERSION;
+
         if (is_string($stored) && $stored === WPU_VERSION) {
+            if (get_transient($ok_flag)) {
+                return;
+            }
+            if (get_transient('wpu_upgrade_backoff')) {
+                self::register_schema_failure_notice();
+                return;
+            }
+            if (self::uploader_ip_column_usable()) {
+                set_transient($ok_flag, 1, WEEK_IN_SECONDS);
+                return;
+            }
+            self::attempt_schema_repair();
             return;
         }
+
+        if (get_transient('wpu_upgrade_backoff')) {
+            self::register_schema_failure_notice();
+            return;
+        }
+
         self::run_install_steps(false);
     }
 
@@ -53,6 +73,12 @@ class WPU_Activator {
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         dbDelta($sql);
 
+        if (!self::ensure_uploader_ip_column()) {
+            set_transient('wpu_upgrade_backoff', 1, 5 * MINUTE_IN_SECONDS);
+            self::register_schema_failure_notice();
+            return;
+        }
+
         if ($needs_migrations) {
             self::handle_version_upgrade($current_version);
         }
@@ -89,11 +115,147 @@ class WPU_Activator {
             }
         }
 
+        if (!self::uploader_ip_column_usable()) {
+            set_transient('wpu_upgrade_backoff', 1, 5 * MINUTE_IN_SECONDS);
+            self::register_schema_failure_notice();
+            return;
+        }
+
         update_option('wpu_version', WPU_VERSION);
+        set_transient('wpu_schema_ok_' . WPU_VERSION, 1, WEEK_IN_SECONDS);
+        delete_transient('wpu_upgrade_backoff');
 
         if ($flush_rewrites) {
             flush_rewrite_rules();
         }
+    }
+
+    /**
+     * True when uploader_ip can be queried (works across MySQL and SQLite drivers).
+     */
+    private static function uploader_ip_column_usable() {
+        global $wpdb;
+        $table = $wpdb->prefix . 'wedding_photos';
+        $wpdb->hide_errors();
+        $wpdb->last_error = '';
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        $wpdb->query("SELECT uploader_ip FROM `$table` LIMIT 0");
+        $ok = '' === $wpdb->last_error;
+        $wpdb->show_errors();
+        return $ok;
+    }
+
+    /**
+     * Add uploader_ip when missing; prefer verification query over SHOW COLUMNS.
+     *
+     * @return bool
+     */
+    private static function ensure_uploader_ip_column() {
+        if (self::uploader_ip_column_usable()) {
+            return true;
+        }
+
+        global $wpdb;
+        $table = $wpdb->prefix . 'wedding_photos';
+
+        $wpdb->hide_errors();
+        $wpdb->last_error = '';
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        $wpdb->query("ALTER TABLE $table ADD COLUMN uploader_ip varchar(64) DEFAULT '' NOT NULL");
+
+        if ('' !== $wpdb->last_error && !self::is_duplicate_column_error($wpdb->last_error)) {
+            $wpdb->show_errors();
+            return false;
+        }
+        $wpdb->last_error = '';
+
+        if (!self::uploader_ip_column_usable()) {
+            $wpdb->show_errors();
+            return false;
+        }
+
+        // Best-effort widen legacy varchar(45); ignore failures (e.g. SQLite).
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        $wpdb->query("ALTER TABLE $table MODIFY uploader_ip varchar(64) DEFAULT '' NOT NULL");
+        $wpdb->show_errors();
+
+        return self::uploader_ip_column_usable();
+    }
+
+    /**
+     * @param string $error Database error message.
+     */
+    private static function is_duplicate_column_error($error) {
+        $error = strtolower($error);
+        return (false !== strpos($error, 'duplicate column'))
+            || (false !== strpos($error, 'duplicate column name'))
+            || (false !== strpos($error, 'already exists'));
+    }
+
+    /**
+     * Repair path when wpu_version was saved but schema is incomplete (one attempt per request).
+     */
+    private static function attempt_schema_repair() {
+        if (self::ensure_uploader_ip_column()) {
+            self::rehash_raw_uploader_ips();
+            set_transient('wpu_schema_ok_' . WPU_VERSION, 1, WEEK_IN_SECONDS);
+            delete_transient('wpu_upgrade_backoff');
+            return;
+        }
+        set_transient('wpu_upgrade_backoff', 1, 5 * MINUTE_IN_SECONDS);
+        self::register_schema_failure_notice();
+    }
+
+    /**
+     * Replace plaintext IPs stored before 1.3.0 hashing.
+     */
+    private static function rehash_raw_uploader_ips() {
+        if (!self::uploader_ip_column_usable()) {
+            return;
+        }
+        global $wpdb;
+        $table = $wpdb->prefix . 'wedding_photos';
+        $rows  = $wpdb->get_results(
+            "SELECT id, uploader_ip FROM $table WHERE uploader_ip != ''",
+            ARRAY_A
+        );
+        if (!$rows) {
+            return;
+        }
+        foreach ($rows as $row) {
+            $stored = $row['uploader_ip'];
+            if (filter_var($stored, FILTER_VALIDATE_IP)) {
+                $wpdb->update(
+                    $table,
+                    array('uploader_ip' => wp_hash($stored)),
+                    array('id' => (int) $row['id']),
+                    array('%s'),
+                    array('%d')
+                );
+            }
+        }
+    }
+
+    /**
+     * Admin notice when automatic schema upgrade could not complete.
+     */
+    private static function register_schema_failure_notice() {
+        static $registered = false;
+        if ($registered) {
+            return;
+        }
+        $registered = true;
+        add_action('admin_notices', function () {
+            if (!current_user_can('manage_options')) {
+                return;
+            }
+            echo '<div class="notice notice-error"><p>';
+            esc_html_e(
+                'Wedding Photo Uploader could not update its database schema (uploader_ip column). Guest uploads are disabled until this is resolved. The plugin will retry automatically in a few minutes.',
+                'wedding-photo-uploader'
+            );
+            echo '</p></div>';
+        });
     }
 
     public static function activate() {
@@ -204,38 +366,7 @@ class WPU_Activator {
         }
         
         if (version_compare($from_version, '1.3.0', '<')) {
-            global $wpdb;
-            $table_name = $wpdb->prefix . 'wedding_photos';
-            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-            $column_exists = $wpdb->get_results($wpdb->prepare("SHOW COLUMNS FROM `$table_name` LIKE %s", 'uploader_ip'));
-            if (empty($column_exists)) {
-                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                $wpdb->query("ALTER TABLE $table_name ADD COLUMN uploader_ip varchar(64) DEFAULT '' NOT NULL AFTER uploader_name");
-            }
-            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-            $col = $wpdb->get_row("SHOW COLUMNS FROM `$table_name` LIKE 'uploader_ip'");
-            if ($col && isset($col->Type) && stripos($col->Type, 'varchar(45)') !== false) {
-                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                $wpdb->query("ALTER TABLE $table_name MODIFY uploader_ip varchar(64) DEFAULT '' NOT NULL");
-            }
-            $rows = $wpdb->get_results(
-                "SELECT id, uploader_ip FROM $table_name WHERE uploader_ip != ''",
-                ARRAY_A
-            );
-            if ($rows) {
-                foreach ($rows as $row) {
-                    $stored = $row['uploader_ip'];
-                    if (filter_var($stored, FILTER_VALIDATE_IP)) {
-                        $wpdb->update(
-                            $table_name,
-                            array('uploader_ip' => wp_hash($stored)),
-                            array('id' => (int) $row['id']),
-                            array('%s'),
-                            array('%d')
-                        );
-                    }
-                }
-            }
+            self::rehash_raw_uploader_ips();
             $upload_dir = wp_upload_dir();
             if (!empty($upload_dir['basedir'])) {
                 $wpu_upload_dir = $upload_dir['basedir'] . '/wedding-photos';
