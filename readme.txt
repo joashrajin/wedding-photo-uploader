@@ -1,7 +1,7 @@
 === Wedding Photo Uploader ===
 Contributors: joashrajin
 Tags: wedding, photo, upload, gallery, video
-Requires at least: 5.8
+Requires at least: 6.3
 Tested up to: 6.6
 Requires PHP: 7.4
 Stable tag: 1.3.0
@@ -46,8 +46,9 @@ The plugin provides two blocks (no shortcodes are required):
 
 = What file types can guests upload? =
 
-Photos (including HEIF/HEIC) and videos. Allowed types and per-type size limits
-are configurable in the plugin settings.
+Photos (JPEG, PNG, GIF, WebP, and HEIC/HEIF) and videos (MP4, MOV, AVI, MKV, and WebM).
+Photo and video size limits, and how many files one guest may send, are set in
+the plugin settings. The list of file types is fixed.
 
 = Do uploads appear immediately? =
 
@@ -83,6 +84,25 @@ remain in the stored file.
 
 **Videos:** metadata (including location) is **not** stripped. Use a separate
 workflow or tool if you need video metadata removed before guests upload.
+
+== Privacy ==
+
+Guest uploads store the following on your site. None of it is sent to the plugin author or to any other server.
+
+* The name the guest types into the form. It is kept so you can moderate the upload and, once you approve it, credit that person in the gallery.
+* A one-way hash of the guest's IP address, from `wpu_hash_client_ip()` (`wp_hash()`). The raw IP address is not stored. The hash is saved on the upload row so quotas can count that guest.
+* Rate-limit counters. These are transients. Each key starts with `wpu_u_rl_` and contains the first 32 characters of that same hash, not the raw IP. They expire on their own. The daily counter is the longest and is deleted within about 25 hours.
+* The photo or video, and the original filename without its extension, stored as the attachment title (`post_title`). These are Media Library attachments. Approved files are public. Pending files stay private until you approve them. Uninstalling the plugin leaves every attachment and its file in place.
+
+The guest name and the hashed IP are used to enforce upload quotas, to moderate submissions, and to credit the uploader in the gallery.
+
+The notification email does not include the guest's name, the filename, or an IP address. By default the subject is the site name plus a short notice, and the body is only a count of items waiting for review and a link to the moderation screen.
+
+The database row, including the name and the hashed IP, is removed when that upload is rejected or deleted, and every row is removed on uninstall. The media files remain.
+
+Video files keep their metadata, which can include location. Photo metadata is removed when the server can re-save the image. HEIC/HEIF metadata is removed only when Imagick can read that format.
+
+If you use this plugin, say this in your site's privacy policy. The same text is suggested under **Settings → Privacy**.
 
 == Changelog ==
 

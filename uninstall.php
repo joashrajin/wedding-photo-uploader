@@ -1,90 +1,56 @@
 <?php
 /**
  * Fired when the plugin is uninstalled.
- * 
- * IMPORTANT: This uninstall script preserves all uploaded media files.
- * Only plugin settings and database tables are removed.
- * 
- * The wedding photos and videos remain in /wp-content/uploads/wedding-photos/
- * so you don't lose your valuable media when uninstalling the plugin.
+ *
+ * Removes plugin options, transients, and the custom table on every site.
+ * Uploaded media files and Media Library attachments are left in place.
  */
 
-// If uninstall not called from WordPress, exit
-if (!defined('WP_UNINSTALL_PLUGIN')) {
-    die;
+if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
+	exit;
 }
-
-global $wpdb;
-
-// Remove plugin from active plugins
-$active_plugins = get_option('active_plugins');
-if (is_array($active_plugins)) {
-    $active_plugins = array_diff($active_plugins, array('wedding-photo-uploader/wedding-photo-uploader.php'));
-    update_option('active_plugins', array_values($active_plugins));
-}
-
-// Remove plugin options and settings
-delete_option('wpu_version');
-delete_option('wpu_settings');
-delete_transient('wpu_upgrade_backoff');
-
-// Rate-limit, schema, and notification transients (dynamic suffixes).
-$wpdb->query(
-    "DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_wpu_u_rl_%' OR option_name LIKE '_transient_timeout_wpu_u_rl_%'"
-);
-$wpdb->query(
-    "DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_wpu_schema_ok_%' OR option_name LIKE '_transient_timeout_wpu_schema_ok_%'"
-);
-$wpdb->query(
-    "DELETE FROM {$wpdb->options} WHERE option_name = '_transient_wpu_upload_notified' OR option_name = '_transient_timeout_wpu_upload_notified'"
-);
-
-// Remove plugin tables
-$table_name = $wpdb->prefix . 'wedding_photos';
-$wpdb->query("DROP TABLE IF EXISTS $table_name");
-
-// Clear any cached data
-wp_cache_flush();
-
-// Flush rewrite rules
-flush_rewrite_rules();
-
-// Log the preservation of media files
-error_log('WPU: Plugin uninstalled. Media files preserved in /wp-content/uploads/wedding-photos/');
 
 /**
- * MEDIA FILES PRESERVATION NOTICE:
- * 
- * All uploaded wedding photos and videos have been preserved in:
- * /wp-content/uploads/wedding-photos/
- * 
- * These files are NOT deleted during uninstallation to prevent data loss.
- * 
- * If you want to remove the media files as well, you can:
- * 1. Manually delete the /wp-content/uploads/wedding-photos/ directory
- * 2. Or use the code below (uncomment to enable):
+ * Delete this plugin's options, transients, and database table for the current site.
  */
+function wpu_uninstall_site_data() {
+	global $wpdb;
 
-/*
-// UNCOMMENT THIS BLOCK ONLY IF YOU WANT TO DELETE ALL MEDIA FILES
-// WARNING: This will permanently delete all uploaded photos and videos!
+	delete_option( 'wpu_version' );
+	delete_option( 'wpu_settings' );
+	delete_transient( 'wpu_upgrade_backoff' );
 
-$upload_dir = wp_upload_dir();
-$wpu_upload_dir = $upload_dir['basedir'] . '/wedding-photos';
-if (is_dir($wpu_upload_dir)) {
-    // Get all files in the directory
-    $files = glob("$wpu_upload_dir/*.*");
-    
-    // Delete all files
-    foreach ($files as $file) {
-        if (is_file($file)) {
-            unlink($file);
-        }
-    }
-    
-    // Remove the directory
-    rmdir($wpu_upload_dir);
-    
-    error_log('WPU: Media files deleted from /wp-content/uploads/wedding-photos/');
+	// Rate-limit, schema, and notification transients (dynamic suffixes).
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	$wpdb->query(
+		"DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_wpu_u_rl_%' OR option_name LIKE '_transient_timeout_wpu_u_rl_%'"
+	);
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	$wpdb->query(
+		"DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_wpu_schema_ok_%' OR option_name LIKE '_transient_timeout_wpu_schema_ok_%'"
+	);
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	$wpdb->query(
+		"DELETE FROM {$wpdb->options} WHERE option_name = '_transient_wpu_upload_notified' OR option_name = '_transient_timeout_wpu_upload_notified'"
+	);
+
+	$table_name = $wpdb->prefix . 'wedding_photos';
+	// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- table name is the trusted prefix plus a fixed suffix.
+	$wpdb->query( "DROP TABLE IF EXISTS {$table_name}" );
 }
-*/ 
+
+if ( is_multisite() ) {
+	$site_ids = get_sites(
+		array(
+			'fields' => 'ids',
+			'number' => 0,
+		)
+	);
+	foreach ( $site_ids as $site_id ) {
+		switch_to_blog( (int) $site_id );
+		wpu_uninstall_site_data();
+		restore_current_blog();
+	}
+} else {
+	wpu_uninstall_site_data();
+}

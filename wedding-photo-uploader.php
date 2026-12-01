@@ -4,12 +4,12 @@
  * Plugin URI: https://github.com/joashrajin/wedding-photo-uploader
  * Description: A WordPress plugin that allows wedding guests to upload their photos and videos. Features include photo/video moderation, gallery display with filtering, and email notifications.
  * Version: 1.3.0
- * Requires at least: 5.8
+ * Requires at least: 6.3
  * Requires PHP: 7.4
  * Author: Joash Rajin
  * Author URI: https://joashrajin.com
- * License: GPL-2.0+
- * License URI: http://www.gnu.org/licenses/gpl-2.0.txt
+ * License: GPL-2.0-or-later
+ * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: wedding-photo-uploader
  * Domain Path: /languages
  *
@@ -27,38 +27,43 @@
  */
 
 // If this file is called directly, abort.
-if (!defined('WPINC')) {
-    die;
+if ( ! defined( 'WPINC' ) ) {
+	die;
 }
 
 // Plugin version
-define('WPU_VERSION', '1.3.0');
+define( 'WPU_VERSION', '1.3.0' );
 
 // Plugin directory path and URL
-define('WPU_PLUGIN_DIR', plugin_dir_path(__FILE__));
-define('WPU_PLUGIN_URL', plugin_dir_url(__FILE__));
+define( 'WPU_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
+define( 'WPU_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 
 /**
  * The code that runs during plugin activation.
  */
 function activate_wedding_photo_uploader() {
-    require_once WPU_PLUGIN_DIR . 'includes/class-wpu-activator.php';
-    WPU_Activator::activate();
+	require_once WPU_PLUGIN_DIR . 'includes/class-wpu-activator.php';
+	WPU_Activator::activate();
 }
 
 /**
  * The code that runs during plugin deactivation.
  */
 function deactivate_wedding_photo_uploader() {
-    require_once WPU_PLUGIN_DIR . 'includes/class-wpu-deactivator.php';
-    WPU_Deactivator::deactivate();
+	require_once WPU_PLUGIN_DIR . 'includes/class-wpu-deactivator.php';
+	WPU_Deactivator::deactivate();
 }
 
-register_activation_hook(__FILE__, 'activate_wedding_photo_uploader');
-register_deactivation_hook(__FILE__, 'deactivate_wedding_photo_uploader');
+register_activation_hook( __FILE__, 'activate_wedding_photo_uploader' );
+register_deactivation_hook( __FILE__, 'deactivate_wedding_photo_uploader' );
 
 require_once WPU_PLUGIN_DIR . 'includes/class-wpu-activator.php';
-add_action('plugins_loaded', array('WPU_Activator', 'maybe_upgrade'), 5);
+add_action( 'plugins_loaded', array( 'WPU_Activator', 'maybe_upgrade' ), 5 );
+
+require_once WPU_PLUGIN_DIR . 'includes/requirements.php';
+if ( ! wpu_check_requirements() ) {
+	return;
+}
 
 /**
  * The core plugin class that is used to define internationalization,
@@ -75,17 +80,11 @@ require_once WPU_PLUGIN_DIR . 'includes/class-wpu-uploader.php';
  * Begins execution of the plugin.
  */
 function run_wedding_photo_uploader() {
-    $plugin = new WPU_Loader();
-    $plugin->run();
+	$plugin = new WPU_Loader();
+	$plugin->run();
 }
 
 run_wedding_photo_uploader();
-
-// Check requirements
-require_once WPU_PLUGIN_DIR . 'includes/requirements.php';
-if (!wpu_check_requirements()) {
-    return;
-}
 
 // Note: this plugin intentionally does NOT override server PHP limits
 // (upload_max_filesize, post_max_size, memory_limit, max_execution_time) at
@@ -100,12 +99,12 @@ if (!wpu_check_requirements()) {
  * @return string
  */
 function wpu_get_client_ip() {
-    if (empty($_SERVER['REMOTE_ADDR'])) {
-        return '';
-    }
-    $ip = sanitize_text_field(wp_unslash($_SERVER['REMOTE_ADDR']));
-    $ip = filter_var($ip, FILTER_VALIDATE_IP) ? $ip : '';
-    return apply_filters('wpu_client_ip', $ip);
+	if ( empty( $_SERVER['REMOTE_ADDR'] ) ) {
+		return '';
+	}
+	$ip = sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) );
+	$ip = filter_var( $ip, FILTER_VALIDATE_IP ) ? $ip : '';
+	return apply_filters( 'wpu_client_ip', $ip );
 }
 
 /**
@@ -114,11 +113,11 @@ function wpu_get_client_ip() {
  * @param string $ip Validated client IP from wpu_get_client_ip().
  * @return string
  */
-function wpu_hash_client_ip($ip) {
-    if ('' === $ip) {
-        return '';
-    }
-    return wp_hash($ip);
+function wpu_hash_client_ip( $ip ) {
+	if ( '' === $ip ) {
+		return '';
+	}
+	return wp_hash( $ip );
 }
 
 /**
@@ -129,55 +128,61 @@ function wpu_hash_client_ip($ip) {
  * @param int    $files_count       Files in this request.
  * @return bool
  */
-function wpu_check_uploader_limit($uploader_name, $uploader_ip_hash = '', $files_count = 1) {
-    global $wpdb;
-    $settings = get_option('wpu_settings', array());
-    $max_files = (is_array($settings) && isset($settings['max_files']))
-        ? absint($settings['max_files'])
-        : 200;
-    if ($max_files < 1) {
-        $max_files = 200;
-    }
-    $files_count = max(1, absint($files_count));
-    $table_name = $wpdb->prefix . 'wedding_photos';
+function wpu_check_uploader_limit( $uploader_name, $uploader_ip_hash = '', $files_count = 1 ) {
+	global $wpdb;
+	$settings  = get_option( 'wpu_settings', array() );
+	$max_files = ( is_array( $settings ) && isset( $settings['max_files'] ) )
+		? absint( $settings['max_files'] )
+		: 200;
+	if ( $max_files < 1 ) {
+		$max_files = 200;
+	}
+	$files_count = max( 1, absint( $files_count ) );
+	$table_name  = $wpdb->prefix . 'wedding_photos';
 
-    $name_count = (int) $wpdb->get_var($wpdb->prepare(
-        "SELECT COUNT(*) FROM $table_name WHERE uploader_name = %s",
-        $uploader_name
-    ));
-    if (($name_count + $files_count) > $max_files) {
-        return false;
-    }
+	$name_count = (int) $wpdb->get_var(
+		$wpdb->prepare(
+			"SELECT COUNT(*) FROM $table_name WHERE uploader_name = %s",
+			$uploader_name
+		)
+	);
+	if ( ( $name_count + $files_count ) > $max_files ) {
+		return false;
+	}
 
-    if (!empty($uploader_ip_hash)) {
-        $ip_count = (int) $wpdb->get_var($wpdb->prepare(
-            "SELECT COUNT(*) FROM $table_name WHERE uploader_ip = %s",
-            $uploader_ip_hash
-        ));
-        $ip_cap = (int) apply_filters('wpu_max_files_per_ip', $max_files, $uploader_ip_hash);
-        if ($ip_cap > 0 && ($ip_count + $files_count) > $ip_cap) {
-            return false;
-        }
+	if ( ! empty( $uploader_ip_hash ) ) {
+		$ip_count = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM $table_name WHERE uploader_ip = %s",
+				$uploader_ip_hash
+			)
+		);
+		$ip_cap   = (int) apply_filters( 'wpu_max_files_per_ip', $max_files, $uploader_ip_hash );
+		if ( $ip_cap > 0 && ( $ip_count + $files_count ) > $ip_cap ) {
+			return false;
+		}
 
-        $pair_count = (int) $wpdb->get_var($wpdb->prepare(
-            "SELECT COUNT(*) FROM $table_name WHERE uploader_ip = %s AND uploader_name = %s",
-            $uploader_ip_hash,
-            $uploader_name
-        ));
-        if (($pair_count + $files_count) > $max_files) {
-            return false;
-        }
-    }
+		$pair_count = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM $table_name WHERE uploader_ip = %s AND uploader_name = %s",
+				$uploader_ip_hash,
+				$uploader_name
+			)
+		);
+		if ( ( $pair_count + $files_count ) > $max_files ) {
+			return false;
+		}
+	}
 
-    if (!empty($settings['global_max_uploads']) && absint($settings['global_max_uploads']) > 0) {
-        $global_cap = absint($settings['global_max_uploads']);
-        $total = (int) $wpdb->get_var("SELECT COUNT(*) FROM $table_name");
-        if (($total + $files_count) > $global_cap) {
-            return false;
-        }
-    }
+	if ( ! empty( $settings['global_max_uploads'] ) && absint( $settings['global_max_uploads'] ) > 0 ) {
+		$global_cap = absint( $settings['global_max_uploads'] );
+		$total      = (int) $wpdb->get_var( "SELECT COUNT(*) FROM $table_name" );
+		if ( ( $total + $files_count ) > $global_cap ) {
+			return false;
+		}
+	}
 
-    return true;
+	return true;
 }
 
 /**
@@ -186,16 +191,16 @@ function wpu_check_uploader_limit($uploader_name, $uploader_ip_hash = '', $files
  * @param string $submitted Code from guest form.
  * @return bool
  */
-function wpu_verify_event_access_code($submitted) {
-    $settings = get_option('wpu_settings', array());
-    if (empty($settings['access_code_enabled'])) {
-        return true;
-    }
-    if (empty($settings['access_code_hash'])) {
-        return false;
-    }
-    if ('' === (string) $submitted) {
-        return false;
-    }
-    return wp_check_password($submitted, $settings['access_code_hash']);
+function wpu_verify_event_access_code( $submitted ) {
+	$settings = get_option( 'wpu_settings', array() );
+	if ( empty( $settings['access_code_enabled'] ) ) {
+		return true;
+	}
+	if ( empty( $settings['access_code_hash'] ) ) {
+		return false;
+	}
+	if ( '' === (string) $submitted ) {
+		return false;
+	}
+	return wp_check_password( $submitted, $settings['access_code_hash'] );
 }
