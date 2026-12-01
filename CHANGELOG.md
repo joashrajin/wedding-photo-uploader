@@ -1,6 +1,53 @@
 # Wedding Photo Uploader - Changelog
 
-## Version 1.2.0 (Current)
+## Version 1.3.0 (Current)
+**Release Date:** 2026-12-01
+**Security hardening (moderation privacy, upload abuse, EXIF, MIME handling)**
+
+Addresses findings from a focused security review of the guest upload and
+moderation flow.
+
+### 🔐 H1 – Pending uploads are no longer world-readable
+- Guest uploads are stored under `uploads/wedding-photos/` with Apache **deny-all**
+  rules (plus nginx guidance in `.htaccess` comments).
+- Pending attachments use `private` status, `_wpu_guest_upload` meta, and are
+  excluded from the REST Media API and Media Library queries until approved.
+- **Approve** moves media into the normal public upload tree for gallery URLs;
+  **reject/delete** call `wp_delete_attachment( $id, true )` (table row removed via
+  `wp_delete_attachment` hook).
+- Admins preview pending items through a capability-checked `wpu_preview_media`
+  AJAX proxy.
+
+### 🛡️ M1 – Upload abuse mitigations
+- Default rate limit lowered to **30/min** per IP with optional hourly/daily caps
+  (`wpu_upload_rate_limit_hourly`, `wpu_upload_rate_limit_daily` filters).
+- Quotas count **per request batch**, per uploader name, per IP (new `uploader_ip`
+  column), and optional **global upload cap**.
+- Optional **event access code** (stored as hash), **honeypot** field, and saner
+  admin size ceilings (photos ≤100 MB, videos ≤500 MB).
+
+### 📷 M2 – EXIF / GPS stripping
+- Images are re-saved after upload (`Imagick::stripImage` when available, else
+  `wp_get_image_editor`) before the attachment is finalized.
+
+### 📎 M3 – MIME verification
+- Removed the site-wide `wp_check_filetype_and_ext` override; uploads pass plugin
+  `mimes` into `wp_handle_upload`, and `post_mime_type` / photo-vs-video come from
+  server-verified types (`gif` / `webp` included).
+
+### 📝 Upgrade notes
+- **Existing pending uploads created before 1.3.0** may still be reachable at their
+  old public URLs. Re-upload, reject/delete them, or run a one-time migration to
+  mark attachments private and move files into `wedding-photos/` if you require
+  retroactive privacy.
+- Deactivate/reactivate once (or re-save settings) so `wedding-photos/.htaccess` is
+  refreshed.
+- **Nginx:** deny direct access, e.g.
+  `location ^~ /wp-content/uploads/wedding-photos/ { deny all; return 404; }`
+
+---
+
+## Version 1.2.0
 **Release Date:** 2026-06-17
 **Feature: Email Notifications**
 

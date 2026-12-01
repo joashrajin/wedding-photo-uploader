@@ -35,9 +35,13 @@ class WPU_Uploader {
         wp_enqueue_style('wpu-styles', WPU_PLUGIN_URL . 'assets/css/styles.css', array(), WPU_VERSION);
         wp_enqueue_script('wpu-scripts', WPU_PLUGIN_URL . 'assets/js/scripts.js', array('jquery'), WPU_VERSION, true);
         
+        $settings = get_option('wpu_settings', array());
         wp_localize_script('wpu-scripts', 'wpu_ajax', array(
             'ajax_url' => admin_url('admin-ajax.php'),
-            'nonce' => wp_create_nonce('wpu_upload_nonce')
+            'nonce' => wp_create_nonce('wpu_upload_nonce'),
+            'access_code_required' => !empty($settings['access_code_enabled']),
+            'max_photo_mb' => isset($settings['max_file_size']) ? absint($settings['max_file_size']) : 50,
+            'max_video_mb' => isset($settings['video_max_size']) ? absint($settings['video_max_size']) : 200,
         ));
     }
 
@@ -86,7 +90,19 @@ class WPU_Uploader {
                 </noscript>
                 <div class="form-group">
                     <label for="uploader_name"><?php esc_html_e('Your Name *', 'wedding-photo-uploader'); ?></label>
-                    <input type="text" id="uploader_name" name="uploader_name" required>
+                    <input type="text" id="uploader_name" name="uploader_name" required autocomplete="name">
+                </div>
+
+                <?php if (!empty($settings['access_code_enabled'])) : ?>
+                <div class="form-group">
+                    <label for="wpu_event_code"><?php esc_html_e('Event Access Code *', 'wedding-photo-uploader'); ?></label>
+                    <input type="password" id="wpu_event_code" name="wpu_event_code" required autocomplete="off">
+                </div>
+                <?php endif; ?>
+
+                <div class="wpu-hp-field" aria-hidden="true" style="position:absolute;left:-9999px;height:0;overflow:hidden;">
+                    <label for="wpu_website"><?php esc_html_e('Website', 'wedding-photo-uploader'); ?></label>
+                    <input type="text" id="wpu_website" name="wpu_website" value="" tabindex="-1" autocomplete="off">
                 </div>
                 
                 <div class="form-group">
@@ -97,8 +113,8 @@ class WPU_Uploader {
                             <p><?php esc_html_e('Drag & drop photos and videos here or click to select', 'wedding-photo-uploader'); ?></p>
                             <p class="small"><?php 
                                 $accepted_formats = $settings['allowed_types'] ?? array('jpg', 'jpeg', 'png');
-                                $photo_size = $settings['max_file_size'] ?? 200;
-                                $video_size = $settings['video_max_size'] ?? 500;
+                                $photo_size = $settings['max_file_size'] ?? 50;
+                                $video_size = $settings['video_max_size'] ?? 200;
                                 printf(
                                     esc_html__('Accepted formats: %s (Photos: max %dMB, Videos: max %dMB, %d files max)', 'wedding-photo-uploader'),
                                     esc_html(implode(', ', $accepted_formats)),
@@ -146,6 +162,11 @@ class WPU_Uploader {
                 throw new Exception('Security check failed. Please try again.');
             }
 
+            // Honeypot — bots only.
+            if (!empty($_POST['wpu_website'])) {
+                throw new Exception('Unable to process upload.');
+            }
+
             // This endpoint is reachable by anonymous visitors (wp_ajax_nopriv).
             // Throttle per client to prevent resource-exhaustion abuse.
             $this->enforce_rate_limit();
@@ -155,19 +176,19 @@ class WPU_Uploader {
                 throw new Exception('Please provide your name.');
             }
 
+            if (!wpu_verify_event_access_code(isset($_POST['wpu_event_code']) ? sanitize_text_field(wp_unslash($_POST['wpu_event_code'])) : '')) {
+                throw new Exception('Invalid event access code.');
+            }
+
             // Check if files were uploaded
             if (empty($_FILES['photo_upload'])) {
                 throw new Exception('Please select at least one file to upload.');
             }
 
             $uploader_name = sanitize_text_field(wp_unslash($_POST['uploader_name']));
+            $uploader_ip   = wpu_get_client_ip();
             $uploaded_files = array();
             $errors = array();
-
-            // Enforce the per-uploader file quota (wpu_settings['max_files']).
-            if (function_exists('wpu_check_uploader_limit') && !wpu_check_uploader_limit($uploader_name)) {
-                throw new Exception('Upload limit reached for this name. Please contact the site owner.');
-            }
 
             // Get plugin settings with error handling
             $settings = get_option('wpu_settings', array());
@@ -204,9 +225,16 @@ class WPU_Uploader {
             // Cap the number of files accepted per request. The front-end uploads
             // one file per request, so this only bounds abusive bulk requests.
             $max_per_request = (int) apply_filters('wpu_max_files_per_request', 25);
-            if (count($files_to_process) > $max_per_request) {
+            $batch_count = count($files_to_process);
+            if ($batch_count > $max_per_request) {
                 throw new Exception(sprintf('Too many files in one request. Please upload at most %d at a time.', $max_per_request));
             }
+
+            if (function_exists('wpu_check_uploader_limit') && !wpu_check_uploader_limit($uploader_name, $uploader_ip, $batch_count)) {
+                throw new Exception('Upload limit reached. Please contact the site owner.');
+            }
+
+            WPU_Security::$guest_upload_in_progress = true;
 
             // Process each file
             foreach ($files_to_process as $file_data) {
@@ -227,9 +255,16 @@ class WPU_Uploader {
                     'size' => intval($file_data['size'])
                 );
 
-                // Determine file type (photo or video)
-                $file_type = $this->get_file_type($file['type']);
-                
+                $plugin_mimes = WPU_Security::get_plugin_mimes();
+                $checked      = wp_check_filetype_and_ext($file['tmp_name'], $file['name'], $plugin_mimes);
+                if (empty($checked['ext']) || empty($checked['type'])) {
+                    $errors[] = sprintf('File "%s" is not a valid file format. Allowed formats: %s', $file['name'], implode(', ', $this->get_allowed_extensions($settings)));
+                    continue;
+                }
+
+                $verified_mime = $checked['type'];
+                $file_type     = WPU_Security::classify_file_type($verified_mime);
+
                 // Validate file size using settings (different limits for photos vs videos)
                 $max_file_size = $this->get_max_file_size($settings, $file_type);
                 if ($file['size'] > $max_file_size) {
@@ -238,29 +273,17 @@ class WPU_Uploader {
                     continue;
                 }
 
-                // Validate file type
-                $allowed_types = $this->get_allowed_mime_types($settings);
-                if (!in_array($file['type'], $allowed_types)) {
-                    $errors[] = sprintf('File "%s" is not a valid file format. Allowed formats: %s', $file['name'], implode(', ', $this->get_allowed_extensions($settings)));
+                $allowed_types = array_values(array_unique($plugin_mimes));
+                if (!in_array($verified_mime, $allowed_types, true)) {
+                    $errors[] = sprintf('File "%s" is not a valid file format.', $file['name']);
                     continue;
                 }
 
-                // Additional file type validation
-                if (function_exists('finfo_open')) {
-                    $finfo = finfo_open(FILEINFO_MIME_TYPE);
-                    if ($finfo) {
-                        $mime_type = finfo_file($finfo, $file['tmp_name']);
-                        finfo_close($finfo);
-
-                        if ($mime_type && !in_array($mime_type, $allowed_types)) {
-                            $errors[] = sprintf('File "%s" appears to be corrupted or not a valid file.', $file['name']);
-                            continue;
-                        }
-                    }
-                }
-
                 // Upload file with error handling
-                $upload = wp_handle_upload($file, array('test_form' => false));
+                $upload = wp_handle_upload($file, array(
+                    'test_form' => false,
+                    'mimes'     => $plugin_mimes,
+                ));
 
                 if (isset($upload['error'])) {
                     $errors[] = sprintf('Error uploading "%s": %s', $file['name'], $upload['error']);
@@ -272,12 +295,15 @@ class WPU_Uploader {
                     continue;
                 }
 
-                // Create attachment
+                $final_mime = !empty($upload['type']) ? $upload['type'] : $verified_mime;
+                WPU_Security::strip_image_metadata($upload['file'], $final_mime);
+
+                // Create attachment (private until approved)
                 $attachment = array(
-                    'post_mime_type' => $file['type'],
+                    'post_mime_type' => $final_mime,
                     'post_title' => preg_replace('/\.[^.]+$/', '', $file['name']),
                     'post_content' => '',
-                    'post_status' => 'inherit'
+                    'post_status' => 'private',
                 );
 
                 $attach_id = wp_insert_attachment($attachment, $upload['file']);
@@ -291,6 +317,8 @@ class WPU_Uploader {
                     $errors[] = sprintf('Error creating attachment for "%s": Invalid attachment ID.', $file['name']);
                     continue;
                 }
+
+                WPU_Security::mark_guest_attachment_pending($attach_id);
 
                 // Generate metadata and thumbnails
                 if (file_exists(ABSPATH . 'wp-admin/includes/image.php')) {
@@ -317,12 +345,13 @@ class WPU_Uploader {
                     array(
                         'image_id' => $attach_id,
                         'uploader_name' => $uploader_name,
+                        'uploader_ip' => $uploader_ip,
                         'filename' => basename($upload['file']),
                         'file_type' => $file_type,
                         'status' => 'pending',
                         'date_uploaded' => current_time('mysql')
                     ),
-                    array('%d', '%s', '%s', '%s', '%s', '%s')
+                    array('%d', '%s', '%s', '%s', '%s', '%s', '%s')
                 );
 
                 if ($result === false) {
@@ -335,6 +364,8 @@ class WPU_Uploader {
 
                 $uploaded_files[] = $file['name'];
             }
+
+            WPU_Security::$guest_upload_in_progress = false;
 
             if (!empty($errors)) {
                 throw new Exception(implode('<br>', $errors));
@@ -364,6 +395,7 @@ class WPU_Uploader {
             wp_send_json_success($success_message);
 
         } catch (Exception $e) {
+            WPU_Security::$guest_upload_in_progress = false;
             // Clear output buffer before sending error JSON
             ob_clean();
             
@@ -372,6 +404,7 @@ class WPU_Uploader {
             
             wp_send_json_error($e->getMessage());
         } catch (Throwable $e) {
+            WPU_Security::$guest_upload_in_progress = false;
             // Catch any other PHP errors
             ob_clean();
             
@@ -403,17 +436,11 @@ class WPU_Uploader {
             return; // Cannot identify the client; skip rather than block everyone.
         }
 
-        $max_per_minute = (int) apply_filters('wpu_upload_rate_limit', 200);
+        $max_per_minute = (int) apply_filters('wpu_upload_rate_limit', 30);
         if ($max_per_minute < 1) {
             return; // Rate limiting disabled via filter.
         }
 
-        // Fixed per-minute window: bucket the transient key by the current minute
-        // so the count genuinely resets each minute. (Re-using a single key and
-        // re-setting its TTL on every request would extend the window forever,
-        // turning the limit into a per-session cap that could block a guest
-        // uploading a large batch.) The default ceiling is generous enough for a
-        // reception's worth of guests sharing one connection.
         $bucket = (int) floor(time() / MINUTE_IN_SECONDS);
         $key    = 'wpu_upload_rl_' . md5($ip) . '_' . $bucket;
         $count  = (int) get_transient($key);
@@ -423,6 +450,28 @@ class WPU_Uploader {
         }
 
         set_transient($key, $count + 1, 2 * MINUTE_IN_SECONDS);
+
+        $max_per_hour = (int) apply_filters('wpu_upload_rate_limit_hourly', 120, $ip);
+        if ($max_per_hour > 0) {
+            $hour_bucket = (int) floor(time() / HOUR_IN_SECONDS);
+            $hour_key    = 'wpu_upload_rl_h_' . md5($ip) . '_' . $hour_bucket;
+            $hour_count  = (int) get_transient($hour_key);
+            if ($hour_count >= $max_per_hour) {
+                throw new Exception('Upload limit reached for your connection. Please try again later.');
+            }
+            set_transient($hour_key, $hour_count + 1, 2 * HOUR_IN_SECONDS);
+        }
+
+        $max_per_day = (int) apply_filters('wpu_upload_rate_limit_daily', 400, $ip);
+        if ($max_per_day > 0) {
+            $day_bucket = gmdate('Ymd');
+            $day_key    = 'wpu_upload_rl_d_' . md5($ip) . '_' . $day_bucket;
+            $day_count  = (int) get_transient($day_key);
+            if ($day_count >= $max_per_day) {
+                throw new Exception('Daily upload limit reached. Please try again tomorrow.');
+            }
+            set_transient($day_key, $day_count + 1, DAY_IN_SECONDS + HOUR_IN_SECONDS);
+        }
     }
 
     /**
@@ -432,11 +481,7 @@ class WPU_Uploader {
      * @return string Validated IP address, or '' if unavailable.
      */
     private function get_client_ip() {
-        if (empty($_SERVER['REMOTE_ADDR'])) {
-            return '';
-        }
-        $ip = sanitize_text_field(wp_unslash($_SERVER['REMOTE_ADDR']));
-        return filter_var($ip, FILTER_VALIDATE_IP) ? $ip : '';
+        return wpu_get_client_ip();
     }
 
     /**
@@ -537,9 +582,9 @@ class WPU_Uploader {
      */
     private function get_max_file_size($settings, $file_type) {
         if ($file_type === 'video') {
-            $max_size = isset($settings['video_max_size']) ? $settings['video_max_size'] : 500;
+            $max_size = isset($settings['video_max_size']) ? $settings['video_max_size'] : 200;
         } else {
-            $max_size = isset($settings['max_file_size']) ? $settings['max_file_size'] : 200;
+            $max_size = isset($settings['max_file_size']) ? $settings['max_file_size'] : 50;
         }
         
         return $max_size * 1024 * 1024; // Convert MB to bytes

@@ -81,6 +81,8 @@ class WPU_Loader {
      * Initialize plugin components and register hooks
      */
     private function init_components() {
+        new WPU_Security();
+
         // Initialize admin
         $plugin_admin = new WPU_Admin('wedding-photo-uploader', WPU_VERSION);
         $this->add_action('admin_enqueue_scripts', $plugin_admin, 'enqueue_styles');

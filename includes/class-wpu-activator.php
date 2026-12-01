@@ -9,7 +9,9 @@ class WPU_Activator {
      */
     public static function activate() {
         global $wpdb;
-        
+
+        require_once WPU_PLUGIN_DIR . 'includes/class-wpu-security.php';
+
         // Check if this is an upgrade from a previous version
         $current_version = get_option('wpu_version', '');
         $is_upgrade = !empty($current_version) && version_compare($current_version, WPU_VERSION, '<');
@@ -22,6 +24,7 @@ class WPU_Activator {
             id bigint(20) NOT NULL AUTO_INCREMENT,
             image_id bigint(20) NOT NULL,
             uploader_name varchar(100) NOT NULL,
+            uploader_ip varchar(45) DEFAULT '' NOT NULL,
             filename varchar(255) NOT NULL,
             file_type varchar(20) DEFAULT 'photo' NOT NULL,
             date_uploaded datetime DEFAULT CURRENT_TIMESTAMP NOT NULL,
@@ -72,21 +75,7 @@ class WPU_Activator {
             wp_mkdir_p($wpu_upload_dir);
         }
         
-        // Harden the upload directory: disable directory listing AND block
-        // execution of any script file that might be uploaded. (.htaccess only
-        // applies on Apache; on nginx/IIS apply equivalent rules at the server
-        // level.)
-        $htaccess_content  = "Options -Indexes\n";
-        $htaccess_content .= "<FilesMatch \"\\.(?i:php|php3|php4|php5|php7|phtml|pht|phar|cgi|pl|asp|aspx|sh)$\">\n";
-        $htaccess_content .= "    <IfModule mod_authz_core.c>\n";
-        $htaccess_content .= "        Require all denied\n";
-        $htaccess_content .= "    </IfModule>\n";
-        $htaccess_content .= "    <IfModule !mod_authz_core.c>\n";
-        $htaccess_content .= "        Order allow,deny\n";
-        $htaccess_content .= "        Deny from all\n";
-        $htaccess_content .= "    </IfModule>\n";
-        $htaccess_content .= "</FilesMatch>\n";
-        file_put_contents($wpu_upload_dir . '/.htaccess', $htaccess_content);
+        WPU_Security::write_protected_htaccess($wpu_upload_dir);
 
         // Belt-and-braces guard against directory browsing where .htaccess is
         // ignored (e.g. nginx).
@@ -201,6 +190,24 @@ class WPU_Activator {
             error_log('Wedding Photo Uploader: Upgraded from ' . $from_version . ' to ' . WPU_VERSION . ' with security enhancements');
         }
         
+        if (version_compare($from_version, '1.3.0', '<')) {
+            global $wpdb;
+            $table_name = $wpdb->prefix . 'wedding_photos';
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            $column_exists = $wpdb->get_results($wpdb->prepare("SHOW COLUMNS FROM `$table_name` LIKE %s", 'uploader_ip'));
+            if (empty($column_exists)) {
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                $wpdb->query("ALTER TABLE $table_name ADD COLUMN uploader_ip varchar(45) DEFAULT '' NOT NULL AFTER uploader_name");
+            }
+            $upload_dir = wp_upload_dir();
+            if (!empty($upload_dir['basedir'])) {
+                $wpu_upload_dir = $upload_dir['basedir'] . '/wedding-photos';
+                if (file_exists($wpu_upload_dir)) {
+                    WPU_Security::write_protected_htaccess($wpu_upload_dir);
+                }
+            }
+        }
+
         // Upgrade from 1.0.7 to 1.0.8
         if (version_compare($from_version, '1.0.8', '<')) {
             // Version 1.0.8 includes:

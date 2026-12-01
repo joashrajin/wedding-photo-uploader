@@ -119,6 +119,10 @@ jQuery(document).ready(function($) {
             formData.append('action', 'wpu_upload_photos');
             formData.append('wpu_nonce', wpu_ajax.nonce);
             formData.append('uploader_name', uploaderName);
+            formData.append('wpu_website', $('#wpu_website').val() || '');
+            if (wpu_ajax.access_code_required) {
+                formData.append('wpu_event_code', $('#wpu_event_code').val() || '');
+            }
             formData.append('photo_upload[]', file);
 
             const xhr = new XMLHttpRequest();
@@ -198,12 +202,24 @@ jQuery(document).ready(function($) {
             return;
         }
 
-        // Check file sizes
+        const maxPhotoBytes = (parseInt(wpu_ajax.max_photo_mb, 10) || 50) * 1024 * 1024;
+        const maxVideoBytes = (parseInt(wpu_ajax.max_video_mb, 10) || 200) * 1024 * 1024;
+
+        if (wpu_ajax.access_code_required) {
+            const code = ($('#wpu_event_code').val() || '').trim();
+            if (!code) {
+                showMessage('Please enter the event access code.', 'error');
+                return;
+            }
+        }
+
         for (let i = 0; i < files.length; i++) {
-            if (files[i].size > 200 * 1024 * 1024) { // 200MB limit
-                // escapeHtml: file name is user-controlled and showMessage() inserts via .html().
+            const isVideo = files[i].type && files[i].type.indexOf('video/') === 0;
+            const limit = isVideo ? maxVideoBytes : maxPhotoBytes;
+            const limitMb = isVideo ? wpu_ajax.max_video_mb : wpu_ajax.max_photo_mb;
+            if (files[i].size > limit) {
                 showMessage(
-                    `File "${escapeHtml(files[i].name)}" is too large. Maximum size is 200MB.`,
+                    `File "${escapeHtml(files[i].name)}" is too large. Maximum size is ${escapeHtml(String(limitMb))}MB.`,
                     'error'
                 );
                 return;

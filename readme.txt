@@ -4,7 +4,7 @@ Tags: wedding, photo, upload, gallery, video
 Requires at least: 5.8
 Tested up to: 6.6
 Requires PHP: 7.4
-Stable tag: 1.2.0
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -66,6 +66,17 @@ so a guest uploading many files only triggers one email.
 
 == Changelog ==
 
+= 1.3.0 =
+* Security: pending guest uploads are stored in a protected directory, kept private,
+  and hidden from REST/Media Library until approved; admin preview uses an AJAX proxy.
+* Security: reject/delete remove attachments via wp_delete_attachment; approve
+  publishes files to the public upload tree for the gallery.
+* Security: stricter rate limits (30/min default), hourly/daily caps, IP-aware quotas,
+  optional event access code, honeypot, and lower default size limits.
+* Security: strip image EXIF/metadata on upload; server-verified MIME types for uploads.
+* Database: adds uploader_ip column for quota tracking.
+* See CHANGELOG.md for nginx/.htaccess notes and upgrading sites with legacy public pending files.
+
 = 1.2.0 =
 * New: email notification to the site admin when guests upload new media for
   review (uses the Notification Email setting), debounced to avoid inbox flooding,
@@ -117,6 +128,11 @@ so a guest uploading many files only triggers one email.
   gallery display, email notifications, and upload progress tracking.
 
 == Upgrade Notice ==
+
+= 1.3.0 =
+Security update: guest uploads are private until approved. Deactivate/reactivate once
+to refresh wedding-photos/.htaccess. Pending media uploaded before this version may
+still be at old public URLs — review or migrate if needed.
 
 = 1.2.0 =
 Adds email notifications to the site admin when new media is uploaded. Safe drop-in update.
