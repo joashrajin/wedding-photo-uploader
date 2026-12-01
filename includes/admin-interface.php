@@ -112,7 +112,7 @@ if ( isset( $_POST['bulk_action'] ) && isset( $_POST['bulk_nonce'] ) ) {
 					if ( $photo ) {
 						if ( ! WPU_Security::publish_guest_attachment( (int) $photo->image_id ) ) {
 							++$error_count;
-							continue;
+							break;
 						}
 						$result = $wpdb->update(
 							$table_name,
