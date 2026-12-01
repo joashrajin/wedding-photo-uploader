@@ -24,7 +24,7 @@ class WPU_Activator {
             id bigint(20) NOT NULL AUTO_INCREMENT,
             image_id bigint(20) NOT NULL,
             uploader_name varchar(100) NOT NULL,
-            uploader_ip varchar(45) DEFAULT '' NOT NULL,
+            uploader_ip varchar(64) DEFAULT '' NOT NULL,
             filename varchar(255) NOT NULL,
             file_type varchar(20) DEFAULT 'photo' NOT NULL,
             date_uploaded datetime DEFAULT CURRENT_TIMESTAMP NOT NULL,
@@ -197,7 +197,31 @@ class WPU_Activator {
             $column_exists = $wpdb->get_results($wpdb->prepare("SHOW COLUMNS FROM `$table_name` LIKE %s", 'uploader_ip'));
             if (empty($column_exists)) {
                 // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                $wpdb->query("ALTER TABLE $table_name ADD COLUMN uploader_ip varchar(45) DEFAULT '' NOT NULL AFTER uploader_name");
+                $wpdb->query("ALTER TABLE $table_name ADD COLUMN uploader_ip varchar(64) DEFAULT '' NOT NULL AFTER uploader_name");
+            }
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            $col = $wpdb->get_row("SHOW COLUMNS FROM `$table_name` LIKE 'uploader_ip'");
+            if ($col && isset($col->Type) && stripos($col->Type, 'varchar(45)') !== false) {
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                $wpdb->query("ALTER TABLE $table_name MODIFY uploader_ip varchar(64) DEFAULT '' NOT NULL");
+            }
+            $rows = $wpdb->get_results(
+                "SELECT id, uploader_ip FROM $table_name WHERE uploader_ip != ''",
+                ARRAY_A
+            );
+            if ($rows) {
+                foreach ($rows as $row) {
+                    $stored = $row['uploader_ip'];
+                    if (filter_var($stored, FILTER_VALIDATE_IP)) {
+                        $wpdb->update(
+                            $table_name,
+                            array('uploader_ip' => wp_hash($stored)),
+                            array('id' => (int) $row['id']),
+                            array('%s'),
+                            array('%d')
+                        );
+                    }
+                }
             }
             $upload_dir = wp_upload_dir();
             if (!empty($upload_dir['basedir'])) {

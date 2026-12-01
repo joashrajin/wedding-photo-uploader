@@ -64,6 +64,26 @@ Yes. The site admin (the *Notification Email* address in the plugin settings)
 receives an email when new media is uploaded for review. Notifications are batched
 so a guest uploading many files only triggers one email.
 
+= How do I block direct web access to pending uploads on Nginx? =
+
+Pending guest files live under `wp-content/uploads/wedding-photos/`. Apache sites
+get a deny rule via `.htaccess` when the plugin is activated. On **Nginx**, add
+a server block such as:
+
+`location ^~ /wp-content/uploads/wedding-photos/ { deny all; return 404; }`
+
+(Adjust the path if your uploads directory uses a custom `UPLOADS` constant.)
+
+= Does the plugin remove GPS/EXIF from every file? =
+
+**Photos:** common raster types (JPEG, PNG, GIF, WebP) are re-saved to drop
+metadata. **HEIC/HEIF** metadata is stripped when Imagick can read the format.
+If Imagick is missing or cannot read HEIC/HEIF, location and other EXIF may
+remain in the stored file.
+
+**Videos:** metadata (including location) is **not** stripped. Use a separate
+workflow or tool if you need video metadata removed before guests upload.
+
 == Changelog ==
 
 = 1.3.0 =

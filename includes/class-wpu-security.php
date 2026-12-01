@@ -151,7 +151,7 @@ class WPU_Security {
         if (!file_exists($file_path)) {
             return false;
         }
-        if (class_exists('Imagick') && in_array($mime_type, array('image/jpeg', 'image/png', 'image/gif', 'image/webp'), true)) {
+        if (class_exists('Imagick')) {
             try {
                 $imagick = new Imagick($file_path); // phpcs:ignore PHPCompatibility.Extensions.RemovedExtensions.imagickRemoved
                 if (method_exists($imagick, 'stripImage')) {
@@ -163,6 +163,9 @@ class WPU_Security {
                 return true;
             } catch (Exception $e) {
                 error_log('WPU EXIF strip (Imagick): ' . $e->getMessage());
+                if (in_array($mime_type, array('image/heif', 'image/heic'), true)) {
+                    return true;
+                }
             }
         }
         if (!function_exists('wp_get_image_editor')) {

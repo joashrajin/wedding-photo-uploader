@@ -176,7 +176,12 @@ class WPU_Uploader {
                 throw new Exception('Please provide your name.');
             }
 
-            if (!wpu_verify_event_access_code(isset($_POST['wpu_event_code']) ? sanitize_text_field(wp_unslash($_POST['wpu_event_code'])) : '')) {
+            $settings_early = get_option('wpu_settings', array());
+            $event_code     = isset($_POST['wpu_event_code']) ? sanitize_text_field(wp_unslash($_POST['wpu_event_code'])) : '';
+            if (!wpu_verify_event_access_code($event_code)) {
+                if (!empty($settings_early['access_code_enabled']) && empty($settings_early['access_code_hash'])) {
+                    throw new Exception('Guest uploads are unavailable because the event access code is not configured. Please contact the site owner.');
+                }
                 throw new Exception('Invalid event access code.');
             }
 
@@ -185,8 +190,8 @@ class WPU_Uploader {
                 throw new Exception('Please select at least one file to upload.');
             }
 
-            $uploader_name = sanitize_text_field(wp_unslash($_POST['uploader_name']));
-            $uploader_ip   = wpu_get_client_ip();
+            $uploader_name    = sanitize_text_field(wp_unslash($_POST['uploader_name']));
+            $uploader_ip_hash = wpu_hash_client_ip(wpu_get_client_ip());
             $uploaded_files = array();
             $errors = array();
 
@@ -230,7 +235,7 @@ class WPU_Uploader {
                 throw new Exception(sprintf('Too many files in one request. Please upload at most %d at a time.', $max_per_request));
             }
 
-            if (function_exists('wpu_check_uploader_limit') && !wpu_check_uploader_limit($uploader_name, $uploader_ip, $batch_count)) {
+            if (function_exists('wpu_check_uploader_limit') && !wpu_check_uploader_limit($uploader_name, $uploader_ip_hash, $batch_count)) {
                 throw new Exception('Upload limit reached. Please contact the site owner.');
             }
 
@@ -345,7 +350,7 @@ class WPU_Uploader {
                     array(
                         'image_id' => $attach_id,
                         'uploader_name' => $uploader_name,
-                        'uploader_ip' => $uploader_ip,
+                        'uploader_ip' => $uploader_ip_hash,
                         'filename' => basename($upload['file']),
                         'file_type' => $file_type,
                         'status' => 'pending',

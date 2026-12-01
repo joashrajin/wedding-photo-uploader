@@ -413,12 +413,25 @@ class WPU_Admin {
             $out['global_max_uploads'] = $global > 0 ? min(100000, $global) : 0;
         }
 
-        $out['access_code_enabled'] = !empty($input['access_code_enabled']);
+        $wants_enabled = !empty($input['access_code_enabled']);
 
         if (isset($input['access_code']) && '' !== $input['access_code']) {
             $out['access_code_hash'] = wp_hash_password($input['access_code']);
-        } elseif (empty($out['access_code_enabled'])) {
+        } elseif (!$wants_enabled) {
             unset($out['access_code_hash']);
+        }
+
+        $has_hash = !empty($out['access_code_hash']);
+        if ($wants_enabled && !$has_hash) {
+            $out['access_code_enabled'] = false;
+            add_settings_error(
+                'wpu_messages',
+                'wpu_access_code_missing',
+                __('Event access code could not be enabled: set a code before turning this on.', 'wedding-photo-uploader'),
+                'error'
+            );
+        } else {
+            $out['access_code_enabled'] = $wants_enabled;
         }
 
         return $out;

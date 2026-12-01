@@ -21,8 +21,8 @@ moderation flow.
 ### 🛡️ M1 – Upload abuse mitigations
 - Default rate limit lowered to **30/min** per IP with optional hourly/daily caps
   (`wpu_upload_rate_limit_hourly`, `wpu_upload_rate_limit_daily` filters).
-- Quotas count **per request batch**, per uploader name, per IP (new `uploader_ip`
-  column), and optional **global upload cap**.
+- Quotas count **per request batch**, per uploader name, per hashed IP (`uploader_ip`
+  column stores `wp_hash()` of the address), and optional **global upload cap**.
 - Optional **event access code** (stored as hash), **honeypot** field, and saner
   admin size ceilings (photos ≤100 MB, videos ≤500 MB).
 

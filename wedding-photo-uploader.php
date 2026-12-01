@@ -106,14 +106,27 @@ function wpu_get_client_ip() {
 }
 
 /**
+ * Pseudonymous storage value for quota tracking (not reversible without site salts).
+ *
+ * @param string $ip Validated client IP from wpu_get_client_ip().
+ * @return string
+ */
+function wpu_hash_client_ip($ip) {
+    if ('' === $ip) {
+        return '';
+    }
+    return wp_hash($ip);
+}
+
+/**
  * Whether the uploader may accept more files (per IP, per name, and per request batch).
  *
- * @param string $uploader_name Guest name.
- * @param string $uploader_ip   Client IP.
- * @param int    $files_count   Files in this request.
+ * @param string $uploader_name     Guest name.
+ * @param string $uploader_ip_hash  wp_hash() of client IP (see wpu_hash_client_ip()).
+ * @param int    $files_count       Files in this request.
  * @return bool
  */
-function wpu_check_uploader_limit($uploader_name, $uploader_ip = '', $files_count = 1) {
+function wpu_check_uploader_limit($uploader_name, $uploader_ip_hash = '', $files_count = 1) {
     global $wpdb;
     $settings = get_option('wpu_settings', array());
     $max_files = (is_array($settings) && isset($settings['max_files']))
@@ -133,19 +146,19 @@ function wpu_check_uploader_limit($uploader_name, $uploader_ip = '', $files_coun
         return false;
     }
 
-    if (!empty($uploader_ip)) {
+    if (!empty($uploader_ip_hash)) {
         $ip_count = (int) $wpdb->get_var($wpdb->prepare(
             "SELECT COUNT(*) FROM $table_name WHERE uploader_ip = %s",
-            $uploader_ip
+            $uploader_ip_hash
         ));
-        $ip_cap = (int) apply_filters('wpu_max_files_per_ip', $max_files, $uploader_ip);
+        $ip_cap = (int) apply_filters('wpu_max_files_per_ip', $max_files, $uploader_ip_hash);
         if ($ip_cap > 0 && ($ip_count + $files_count) > $ip_cap) {
             return false;
         }
 
         $pair_count = (int) $wpdb->get_var($wpdb->prepare(
             "SELECT COUNT(*) FROM $table_name WHERE uploader_ip = %s AND uploader_name = %s",
-            $uploader_ip,
+            $uploader_ip_hash,
             $uploader_name
         ));
         if (($pair_count + $files_count) > $max_files) {
@@ -172,33 +185,14 @@ function wpu_check_uploader_limit($uploader_name, $uploader_ip = '', $files_coun
  */
 function wpu_verify_event_access_code($submitted) {
     $settings = get_option('wpu_settings', array());
-    if (empty($settings['access_code_enabled']) || empty($settings['access_code_hash'])) {
+    if (empty($settings['access_code_enabled'])) {
         return true;
+    }
+    if (empty($settings['access_code_hash'])) {
+        return false;
     }
     if ('' === (string) $submitted) {
         return false;
     }
     return wp_check_password($submitted, $settings['access_code_hash']);
-}
-
-// Allow the media types this plugin supports. Merge into WordPress's existing
-// allowed types rather than replacing the whole map, so the plugin does not
-// silently disable other upload types (e.g. PDF) site-wide.
-if (!function_exists('wpu_upload_mimes')) {
-    function wpu_upload_mimes($mimes) {
-        $wpu_mimes = array(
-            'jpg|jpeg'     => 'image/jpeg',
-            'png'          => 'image/png',
-            'gif'          => 'image/gif',
-            'webp'         => 'image/webp',
-            'heif|heic'    => 'image/heif',
-            'mp4'          => 'video/mp4',
-            'mov'          => 'video/quicktime',
-            'avi'          => 'video/x-msvideo',
-            'mkv'          => 'video/x-matroska',
-            'webm'         => 'video/webm',
-        );
-        return array_merge((array) $mimes, $wpu_mimes);
-    }
-    add_filter('upload_mimes', 'wpu_upload_mimes', 10, 1);
 }

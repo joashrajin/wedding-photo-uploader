@@ -29,6 +29,29 @@ The plugin registers two Gutenberg blocks (no shortcodes):
 | Uploader | `wedding-photo-uploader/photo-form` | The guest-facing upload form |
 | Gallery  | `wedding-photo-uploader/gallery`    | Displays approved photos/videos with filtering & sorting |
 
+## Server configuration
+
+Pending guest uploads are stored under `wp-content/uploads/wedding-photos/`.
+Apache receives a deny-all `.htaccess` on plugin activation. **Nginx** does not
+read `.htaccess`; add something like:
+
+```nginx
+location ^~ /wp-content/uploads/wedding-photos/ {
+    deny all;
+    return 404;
+}
+```
+
+Adjust the path if your site uses a custom uploads URL/constant.
+
+### GPS / EXIF metadata
+
+On upload, the plugin attempts to strip image metadata (including GPS) by
+re-saving JPEG, PNG, GIF, and WebP. **HEIC/HEIF** is stripped when Imagick
+supports the format; without Imagick (or if Imagick cannot read HEIC/HEIF),
+metadata may remain. **Video** files are stored as uploaded — location and other
+embedded metadata are not removed.
+
 ## Installation
 
 ### From a release zip
