@@ -178,7 +178,7 @@ so a guest uploading many files only triggers one email.
 == Upgrade Notice ==
 
 = 1.3.0 =
-Important privacy fix: uploads awaiting review are no longer publicly reachable. If you use the plugin's wpu_ filters, rename them to wedding_photo_uploader_.
+Important privacy fix: uploads awaiting review are no longer publicly listed. If you use the plugin's wpu_ filters, rename them to wedding_photo_uploader_.
 
 = 1.2.0 =
 Adds email notifications to the site admin when new media is uploaded. Safe drop-in update.

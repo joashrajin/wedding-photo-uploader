@@ -9,6 +9,7 @@
   `uploads/wedding-photos/`. Before, they were public attachments: the REST API
   (`/wp-json/wp/v2/media`) listed their addresses to anyone. Existing unapproved items
   are made private on upgrade; their files keep their old names.
+- Turning off "Show Uploader Info" now also keeps guests' names out of image descriptions.
 - The endpoint now decides the file type from an allowlist of extensions and the file's
   content, never from the type the browser claims.
 

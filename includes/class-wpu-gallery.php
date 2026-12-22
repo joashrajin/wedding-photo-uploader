@@ -136,8 +136,12 @@ class Wedding_Photo_Uploader_Gallery {
         if (!$image || !$full) {
             return;
         }
-        /* translators: %s: Uploader's name */
-        $caption = sprintf(__('Photo by %s', 'wedding-photo-uploader'), $item->uploader_name);
+        if ($attributes['showUploaderInfo']) {
+            /* translators: %s: Uploader's name */
+            $caption = sprintf(__('Photo by %s', 'wedding-photo-uploader'), $item->uploader_name);
+        } else {
+            $caption = __('Wedding photo', 'wedding-photo-uploader');
+        }
         ?>
         <div class="gallery-item photo-item" data-type="photo">
             <a href="<?php echo esc_url($full[0]); ?>" class="gallery-image"
@@ -158,8 +162,12 @@ class Wedding_Photo_Uploader_Gallery {
         if (!$url) {
             return;
         }
-        /* translators: %s: Uploader's name */
-        $caption = sprintf(__('Video by %s', 'wedding-photo-uploader'), $item->uploader_name);
+        if ($attributes['showUploaderInfo']) {
+            /* translators: %s: Uploader's name */
+            $caption = sprintf(__('Video by %s', 'wedding-photo-uploader'), $item->uploader_name);
+        } else {
+            $caption = __('Wedding video', 'wedding-photo-uploader');
+        }
         ?>
         <div class="gallery-item video-item" data-type="video">
             <div class="video-container" role="button" tabindex="0"
