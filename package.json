@@ -1,6 +1,6 @@
 {
   "name": "wedding-photo-uploader",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "WordPress plugin for wedding photo and video uploads with gallery display",
   "scripts": {
     "build": "npm run build:uploader && npm run build:gallery",

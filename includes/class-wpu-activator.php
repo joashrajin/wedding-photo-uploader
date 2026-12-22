@@ -1,24 +1,45 @@
 <?php
 /**
- * Fired during plugin activation
+ * Installs and upgrades the plugin's data.
+ *
+ * @package Wedding_Photo_Uploader
  */
-class WPU_Activator {
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+class Wedding_Photo_Uploader_Activator {
     /**
-     * Create necessary database tables and set up initial plugin options
-     * Also handles version upgrades while preserving existing data
+     * Runs on activation.
      */
     public static function activate() {
+        self::install();
+    }
+
+    /**
+     * Runs the installer when the stored version is behind the code.
+     */
+    public static function maybe_upgrade() {
+        if (get_option('wedding_photo_uploader_version') !== WEDDING_PHOTO_UPLOADER_VERSION) {
+            self::install();
+        }
+    }
+
+    /**
+     * Create or update the table, settings and upload directory. Safe to repeat.
+     */
+    private static function install() {
         global $wpdb;
-        
-        // Check if this is an upgrade from a previous version
-        $current_version = get_option('wpu_version', '');
-        $is_upgrade = !empty($current_version) && version_compare($current_version, WPU_VERSION, '<');
-        
-        // Create custom database table for wedding photos
-        $table_name = $wpdb->prefix . 'wedding_photos';
+
+        // Releases before 1.3.0 stored their options under a shorter prefix.
+        $previous = get_option('wedding_photo_uploader_version', get_option('wpu_version', ''));
+        $legacy_settings = get_option('wpu_settings');
+
+        // dbDelta creates the table, or adds any columns and keys it is missing.
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $charset_collate = $wpdb->get_charset_collate();
-        
-        $sql = "CREATE TABLE IF NOT EXISTS $table_name (
+        dbDelta("CREATE TABLE {$wpdb->prefix}wedding_photos (
             id bigint(20) NOT NULL AUTO_INCREMENT,
             image_id bigint(20) NOT NULL,
             uploader_name varchar(100) NOT NULL,
@@ -30,190 +51,76 @@ class WPU_Activator {
             KEY image_id (image_id),
             KEY status (status),
             KEY file_type (file_type)
-        ) $charset_collate;";
-        
-        require_once(ABSPATH . 'wp-admin/includes/upgrade.php');
-        dbDelta($sql);
-        
-        // Handle version-specific upgrades
-        if ($is_upgrade) {
-            self::handle_version_upgrade($current_version);
-        }
-        
-        // Set default options (only if not already set)
-        $existing_settings = get_option('wpu_settings');
-        if (!$existing_settings) {
-            $default_options = array(
-                'max_file_size' => 200, // MB
-                'max_files' => 200,
-                'allowed_types' => array('jpg', 'jpeg', 'png', 'heif', 'heic', 'mp4', 'mov', 'avi', 'mkv', 'webm'),
-                'notification_email' => get_option('admin_email'),
-                'upload_path' => 'wedding-photos',
-                'gallery_columns' => 3,
-                'gallery_gutter' => 20,
-                'show_uploader_info' => true,
-                'enable_video_uploads' => true,
-                'video_max_size' => 500, // MB - larger limit for videos
-                'default_gallery_filter' => 'both', // photos, videos, or both
-                'default_gallery_sort' => 'date_desc' // date_desc, date_asc, name_asc, name_desc
-            );
-            
-            add_option('wpu_settings', $default_options);
-        }
-        
-        // Update the version option
-        update_option('wpu_version', WPU_VERSION);
-        
-        // Create upload directory
-        $upload_dir = wp_upload_dir();
-        $wpu_upload_dir = $upload_dir['basedir'] . '/wedding-photos';
-        
-        if (!file_exists($wpu_upload_dir)) {
-            wp_mkdir_p($wpu_upload_dir);
-        }
-        
-        // Harden the upload directory: disable directory listing AND block
-        // execution of any script file that might be uploaded. (.htaccess only
-        // applies on Apache; on nginx/IIS apply equivalent rules at the server
-        // level.)
-        $htaccess_content  = "Options -Indexes\n";
-        $htaccess_content .= "<FilesMatch \"\\.(?i:php|php3|php4|php5|php7|phtml|pht|phar|cgi|pl|asp|aspx|sh)$\">\n";
-        $htaccess_content .= "    <IfModule mod_authz_core.c>\n";
-        $htaccess_content .= "        Require all denied\n";
-        $htaccess_content .= "    </IfModule>\n";
-        $htaccess_content .= "    <IfModule !mod_authz_core.c>\n";
-        $htaccess_content .= "        Order allow,deny\n";
-        $htaccess_content .= "        Deny from all\n";
-        $htaccess_content .= "    </IfModule>\n";
-        $htaccess_content .= "</FilesMatch>\n";
-        file_put_contents($wpu_upload_dir . '/.htaccess', $htaccess_content);
+        ) $charset_collate;");
 
-        // Belt-and-braces guard against directory browsing where .htaccess is
-        // ignored (e.g. nginx).
-        if (!file_exists($wpu_upload_dir . '/index.php')) {
-            file_put_contents($wpu_upload_dir . '/index.php', "<?php\n// Silence is golden.\n");
+        $defaults = array(
+            'max_file_size'      => 200, // MB
+            'video_max_size'     => 500, // MB
+            'max_files'          => 200,
+            'allowed_types'      => array('jpg', 'jpeg', 'png', 'heif', 'heic', 'mp4', 'mov', 'avi', 'mkv', 'webm'),
+            'notification_email' => get_option('admin_email'),
+        );
+        if (get_option('wedding_photo_uploader_settings') === false) {
+            $settings = is_array($legacy_settings) ? array_merge($defaults, $legacy_settings) : $defaults;
+            add_option('wedding_photo_uploader_settings', $settings);
         }
-        
-        // Flush rewrite rules
-        flush_rewrite_rules();
+        delete_option('wpu_settings');
+        delete_option('wpu_version');
+
+        // Before 1.3.0 unapproved uploads were stored as public attachments.
+        if ($previous && version_compare($previous, '1.3.0', '<')) {
+            self::hide_unapproved_attachments();
+        }
+
+        self::protect_upload_dir();
+        update_option('wedding_photo_uploader_version', WEDDING_PHOTO_UPLOADER_VERSION);
     }
-    
+
     /**
-     * Handle version-specific upgrades
+     * Make the attachments of all pending and rejected uploads private.
      */
-    private static function handle_version_upgrade($from_version) {
-        // Upgrade from 1.0.0 to 1.0.1
-        if (version_compare($from_version, '1.0.1', '<')) {
-            // No database schema changes needed for 1.0.1
-            // Data preservation is handled by removing deletion from deactivator
-            
-            // Log the upgrade for debugging
-            error_log('Wedding Photo Uploader: Upgraded from ' . $from_version . ' to ' . WPU_VERSION);
-        }
-        
-        // Upgrade from 1.0.1 to 1.0.2
-        if (version_compare($from_version, '1.0.2', '<')) {
-            // No database schema changes needed for 1.0.2
-            // Added upload progress tracking feature
-            
-            // Log the upgrade for debugging
-            error_log('Wedding Photo Uploader: Upgraded from ' . $from_version . ' to ' . WPU_VERSION);
-        }
-        
-        // Upgrade from 1.0.2 to 1.0.3
-        if (version_compare($from_version, '1.0.3', '<')) {
-            // No database schema changes needed for 1.0.3
-            // Fixed admin page conflicts by adding proper script/style restrictions
-            
-            // Log the upgrade for debugging
-            error_log('Wedding Photo Uploader: Upgraded from ' . $from_version . ' to ' . WPU_VERSION);
-        }
-        
-        // Upgrade from 1.0.3 to 1.0.4
-        if (version_compare($from_version, '1.0.4', '<')) {
-            // No database schema changes needed for 1.0.4
-            // Improved upload progress tracking with individual file uploads
-            
-            // Log the upgrade for debugging
-            error_log('Wedding Photo Uploader: Upgraded from ' . $from_version . ' to ' . WPU_VERSION);
-        }
-        
-        // Upgrade from 1.0.4 to 1.0.5
-        if (version_compare($from_version, '1.0.5', '<')) {
-            // No database schema changes needed for 1.0.5
-            // Fixed JSON parse errors and improved error handling
-            
-            // Log the upgrade for debugging
-            error_log('Wedding Photo Uploader: Upgraded from ' . $from_version . ' to ' . WPU_VERSION);
-        }
-        
-        // Upgrade from 1.0.5 to 1.0.6
-        if (version_compare($from_version, '1.0.6', '<')) {
-            // Add file_type column to existing tables
-            global $wpdb;
-            $table_name = $wpdb->prefix . 'wedding_photos';
-            
-            // Check if column already exists
-            // Note: Table names cannot be parameterized in prepared statements
-            $column_exists = $wpdb->get_results($wpdb->prepare("SHOW COLUMNS FROM `$table_name` LIKE %s", 'file_type'));
-            
-            if (empty($column_exists)) {
-                // Add file_type column
-                $wpdb->query("ALTER TABLE $table_name ADD COLUMN file_type varchar(20) DEFAULT 'photo' NOT NULL AFTER filename");
-                
-                // Add index for file_type
-                $wpdb->query("ALTER TABLE $table_name ADD INDEX file_type (file_type)");
-                
-                // Update existing records to have 'photo' as file_type (since they're all photos)
-                $wpdb->query("UPDATE $table_name SET file_type = 'photo' WHERE file_type = 'photo'");
-                
-                // Log the upgrade
-                error_log('Wedding Photo Uploader: Added file_type column during upgrade to ' . WPU_VERSION);
-            }
-            
-            // Update settings to include video support
-            $current_settings = get_option('wpu_settings', array());
-            $new_settings = array_merge($current_settings, array(
-                'allowed_types' => array('jpg', 'jpeg', 'png', 'heif', 'heic', 'mp4', 'mov', 'avi', 'mkv', 'webm'),
-                'enable_video_uploads' => true,
-                'video_max_size' => 500,
-                'default_gallery_filter' => 'both',
-                'default_gallery_sort' => 'date_desc'
-            ));
-            update_option('wpu_settings', $new_settings);
-            
-            // Log the upgrade for debugging
-            error_log('Wedding Photo Uploader: Upgraded from ' . $from_version . ' to ' . WPU_VERSION . ' with video support');
-        }
-        
-        // Upgrade from 1.0.6 to 1.0.7
-        if (version_compare($from_version, '1.0.7', '<')) {
-            // Version 1.0.7 includes:
-            // - Security enhancements (path traversal protection, improved database queries)
-            // - UI text updates (photos -> media terminology)
-            // - Enhanced file path validation
-            // - WordPress.org security compliance improvements
-            
-            // No database schema changes needed for 1.0.7
-            // All improvements are code-level security and UX enhancements
-            
-            // Log the upgrade for debugging
-            error_log('Wedding Photo Uploader: Upgraded from ' . $from_version . ' to ' . WPU_VERSION . ' with security enhancements');
-        }
-        
-        // Upgrade from 1.0.7 to 1.0.8
-        if (version_compare($from_version, '1.0.8', '<')) {
-            // Version 1.0.8 includes:
-            // - Complete terminology update from "photos" to "media" throughout the plugin
-            // - Fixed admin interface redirect issues (approve/reject buttons)
-            // - Enhanced upload success messages with proper file/media terminology
-            // - Improved admin navigation and tab handling
-            
-            // No database schema changes needed for 1.0.8
-            // All improvements are UI/UX enhancements and bug fixes
-            
-            // Log the upgrade for debugging
-            error_log('Wedding Photo Uploader: Upgraded from ' . $from_version . ' to ' . WPU_VERSION . ' with UI improvements and bug fixes');
+    private static function hide_unapproved_attachments() {
+        global $wpdb;
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One-off upgrade query on the plugin's own table.
+        $ids = $wpdb->get_col("SELECT image_id FROM {$wpdb->prefix}wedding_photos WHERE status <> 'approved'");
+        foreach ($ids as $id) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- wp_update_post() per item is too slow for a large backlog; the cache is cleaned below.
+            $wpdb->update($wpdb->posts, array('post_status' => 'private'), array('ID' => $id, 'post_type' => 'attachment'));
+            clean_post_cache((int) $id);
         }
     }
-} 
+
+    /**
+     * Create the upload directory, turn off directory listing and block scripts.
+     *
+     * The .htaccess file only works on Apache. The upload handler does not rely on
+     * it: it only stores files whose extension and content are allowed media types.
+     */
+    public static function protect_upload_dir() {
+        $uploads = wp_upload_dir(null, false);
+        $dir = $uploads['basedir'] . '/wedding-photos';
+
+        if (!wp_mkdir_p($dir)) {
+            return;
+        }
+
+        $htaccess = "Options -Indexes\n"
+            . "<FilesMatch \"\\.(?i:php|php3|php4|php5|php7|php8|phtml|pht|phar|cgi|pl|asp|aspx|sh)$\">\n"
+            . "    <IfModule mod_authz_core.c>\n"
+            . "        Require all denied\n"
+            . "    </IfModule>\n"
+            . "    <IfModule !mod_authz_core.c>\n"
+            . "        Order allow,deny\n"
+            . "        Deny from all\n"
+            . "    </IfModule>\n"
+            . "</FilesMatch>\n";
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Small static file in the uploads directory.
+        file_put_contents($dir . '/.htaccess', $htaccess);
+
+        if (!file_exists($dir . '/index.php')) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Small static file in the uploads directory.
+            file_put_contents($dir . '/index.php', "<?php\n// Silence is golden.\n");
+        }
+    }
+}

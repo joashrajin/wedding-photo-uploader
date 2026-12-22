@@ -1,0 +1,265 @@
+/* Moderation screen. Loaded only on the plugin's own admin pages. */
+.nav-tab-wrapper {
+    margin-bottom: 20px;
+}
+
+.nav-tab .count {
+    display: inline-block;
+    padding: 0 6px;
+    border-radius: 10px;
+    background: #e5e5e5;
+    font-size: 11px;
+    font-weight: 600;
+    margin-left: 5px;
+}
+
+.nav-tab-active .count {
+    background: #fff;
+}
+
+/* Modal styles */
+.wpu-modal {
+    display: none;
+    position: fixed;
+    z-index: 999999;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0,0,0,0.9);
+    backdrop-filter: blur(5px);
+}
+
+.wpu-modal-content {
+    margin: auto;
+    display: block;
+    max-width: 90%;
+    max-height: 90vh;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0 20px rgba(0,0,0,0.3);
+}
+
+.wpu-modal-close {
+    padding: 0;
+    border: 0;
+    background: none;
+    line-height: 1;
+    position: absolute;
+    right: 25px;
+    top: 10px;
+    color: #f1f1f1;
+    font-size: 40px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: color 0.2s ease;
+    z-index: 1000000;
+}
+
+.wpu-modal-close:hover {
+    color: #fff;
+}
+
+
+.status-pending {
+    color: #f0ad4e;
+}
+.status-approved {
+    color: #5cb85c;
+}
+.status-rejected {
+    color: #d9534f;
+}
+
+.wpu-thumbnail-preview {
+    cursor: pointer;
+    display: block;
+    transition: opacity 0.3s ease;
+}
+
+.wpu-thumbnail-preview img,
+.wpu-video-preview video {
+    display: block;
+    width: 100px;
+    height: 100px;
+    object-fit: cover;
+}
+
+.wpu-thumbnail-preview:hover {
+    opacity: 0.8;
+}
+
+/* Bulk action styles */
+.tablenav {
+    margin: 8px 0;
+}
+
+.bulkactions {
+    float: left;
+}
+
+.bulkactions select {
+    margin-right: 8px;
+}
+
+.check-column {
+    width: 2.2em;
+    text-align: center;
+}
+
+.check-column input[type="checkbox"] {
+    margin: 0;
+}
+
+.column-cb {
+    width: 2.2em;
+    text-align: center;
+}
+
+.column-cb input[type="checkbox"] {
+    margin: 0;
+}
+
+/* ===== Modernized moderation UI (presentation only) ===== */
+.wrap .wp-list-table {
+    border: 1px solid #e0e0e6;
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.wrap .wp-list-table thead th,
+.wrap .wp-list-table thead td {
+    background: #f6f7f7;
+    border-bottom: 1px solid #e0e0e6;
+    font-weight: 600;
+}
+
+.wrap .wp-list-table td,
+.wrap .wp-list-table th {
+    vertical-align: middle;
+    padding-top: 14px;
+    padding-bottom: 14px;
+}
+
+.wrap .wp-list-table tbody tr:hover {
+    background: #f0f6fc;
+}
+
+/* Thumbnails / video previews */
+.wpu-thumbnail-preview img,
+.wpu-video-preview video {
+    border-radius: 6px;
+    border: 1px solid #e0e0e6;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+/* Status as pill badges (overrides the colour-only rules above). */
+.status-pending,
+.status-approved,
+.status-rejected {
+    display: inline-block;
+    padding: 3px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.7;
+}
+
+.status-pending {
+    background: #fcf3e3;
+    color: #8a6116;
+}
+
+.status-approved {
+    background: #e6f4ea;
+    color: #15662c;
+}
+
+.status-rejected {
+    background: #fdeaea;
+    color: #b42318;
+}
+
+/* Type column icon alignment */
+.wrap .wp-list-table .dashicons {
+    color: #646970;
+    vertical-align: text-bottom;
+}
+
+/* Bulk-actions toolbar spacing */
+.tablenav.top {
+    margin-bottom: 12px;
+}
+
+.bulkactions select {
+    border-radius: 6px;
+    min-height: 32px;
+}
+
+/* Action buttons: even spacing in the Actions column */
+.wp-list-table td .button {
+    margin: 2px 6px 2px 0;
+}
+
+/* Tab bar: a touch more breathing room */
+.nav-tab-wrapper {
+    margin-bottom: 24px;
+}
+
+/* Settings screen */
+/* Presentation-only polish, scoped to this settings screen. */
+.wpu-settings-page .wpu-settings-card {
+    max-width: 760px;
+    margin-top: 16px;
+    padding: 4px 28px 20px;
+    background: #fff;
+    border: 1px solid #e0e0e6;
+    border-radius: 10px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+.wpu-settings-page .wpu-settings-card h2 {
+    font-size: 1.1rem;
+    padding-top: 16px;
+    margin-bottom: 0;
+}
+.wpu-settings-page .form-table th {
+    padding: 22px 10px 22px 0;
+    font-weight: 600;
+}
+@media (min-width: 783px) {
+    .wpu-settings-page .form-table th {
+        width: 240px;
+    }
+}
+.wpu-settings-page .form-table td {
+    padding: 16px 10px;
+}
+.wpu-settings-page .form-table input[type="email"],
+.wpu-settings-page .form-table input[type="number"] {
+    border: 1px solid #d6d6de;
+    border-radius: 8px;
+    padding: 8px 12px;
+    box-shadow: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.wpu-settings-page .form-table input[type="email"] {
+    width: 360px;
+    max-width: 100%;
+}
+.wpu-settings-page .form-table input:focus {
+    border-color: #2271b1;
+    box-shadow: 0 0 0 3px rgba(34, 113, 177, 0.18);
+    outline: none;
+}
+.wpu-settings-page .form-table .description {
+    color: #646970;
+    margin-top: 6px;
+}
+.wpu-settings-page .submit {
+    padding-top: 4px;
+    margin-top: 8px;
+    border-top: 1px solid #f0f0f4;
+}

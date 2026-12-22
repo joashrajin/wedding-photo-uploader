@@ -5,6 +5,8 @@ jQuery(document).ready(function($) {
     const fileInput = $('#photo_upload');
     const dragDropArea = $('.drag-drop-area');
     const dragDropMessage = $('.drag-drop-message');
+    const limits = window.weddingPhotoUploader;
+    const buttonText = submitButton.text();
 
     // Escape a string for safe insertion into HTML (prevents DOM-based XSS from
     // attacker-controlled values such as File.name).
@@ -84,6 +86,16 @@ jQuery(document).ready(function($) {
         return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
     }
 
+    // Explain why a file is too large, or return '' if it is not. Checking here
+    // saves guests from sending a large file only to have it refused.
+    function getSizeProblem(file) {
+        const isVideo = file.type.startsWith('video/') || /\.(mp4|mov|avi|mkv|webm)$/i.test(file.name);
+        const max = isVideo ? limits.maxVideoBytes : limits.maxPhotoBytes;
+        return file.size > max
+            ? `This file is too large. The limit for ${isVideo ? 'videos' : 'photos'} is ${formatFileSize(max)}.`
+            : '';
+    }
+
     // Create progress bar HTML
     function createProgressBar() {
         return `
@@ -116,8 +128,8 @@ jQuery(document).ready(function($) {
     function uploadFile(file, uploaderName, fileIndex, totalFiles) {
         return new Promise((resolve, reject) => {
             const formData = new FormData();
-            formData.append('action', 'wpu_upload_photos');
-            formData.append('wpu_nonce', wpu_ajax.nonce);
+            formData.append('action', 'wedding_photo_uploader_upload');
+            formData.append('wedding_photo_uploader_nonce', form.find('[name="wedding_photo_uploader_nonce"]').val());
             formData.append('uploader_name', uploaderName);
             formData.append('photo_upload[]', file);
 
@@ -148,25 +160,18 @@ jQuery(document).ready(function($) {
                             reject(new Error(response.data || 'Upload failed'));
                         }
                     } catch (error) {
-                        // Log the raw response for debugging
-                        console.error('JSON Parse Error:', error);
-                        console.error('Raw response:', xhr.responseText);
-                        
-                        // Check if the response looks like HTML (common with PHP errors)
-                        if (xhr.responseText.includes('<br') || xhr.responseText.includes('<html')) {
-                            reject(new Error('Server returned an error instead of expected response. Please check server logs.'));
-                        } else {
-                            reject(new Error('Error parsing server response'));
-                        }
+                        reject(new Error('The server sent an unexpected response. Please try again.'));
                     }
                 } else {
-                    reject(new Error(`HTTP ${xhr.status}: Upload failed`));
+                    reject(new Error(xhr.status === 413
+                        ? 'This file is larger than the server accepts.'
+                        : `The server could not accept this file (error ${xhr.status}).`));
                 }
             });
 
             // Handle errors
             xhr.addEventListener('error', function() {
-                reject(new Error('Network error occurred'));
+                reject(new Error('The connection was lost. Please check your internet connection and try again.'));
             });
 
             xhr.addEventListener('abort', function() {
@@ -174,7 +179,7 @@ jQuery(document).ready(function($) {
             });
 
             // Send the request
-            xhr.open('POST', wpu_ajax.ajax_url, true);
+            xhr.open('POST', limits.ajaxUrl, true);
             xhr.send(formData);
         });
     }
@@ -185,7 +190,8 @@ jQuery(document).ready(function($) {
         
         // Get form data
         const uploaderName = $('#uploader_name').val();
-        const files = fileInput[0].files;
+        // Copy the list: clearing the input below would empty the original.
+        const files = Array.from(fileInput[0].files);
         
         // Validate
         if (files.length === 0) {
@@ -198,18 +204,6 @@ jQuery(document).ready(function($) {
             return;
         }
 
-        // Check file sizes
-        for (let i = 0; i < files.length; i++) {
-            if (files[i].size > 200 * 1024 * 1024) { // 200MB limit
-                // escapeHtml: file name is user-controlled and showMessage() inserts via .html().
-                showMessage(
-                    `File "${escapeHtml(files[i].name)}" is too large. Maximum size is 200MB.`,
-                    'error'
-                );
-                return;
-            }
-        }
-
         // Disable form during upload
         submitButton.prop('disabled', true).text('Uploading...');
         
@@ -217,66 +211,62 @@ jQuery(document).ready(function($) {
         showMessage(createProgressBar(), 'info');
         updateProgress(0, 'Starting upload...', `Preparing ${files.length} file${files.length > 1 ? 's' : ''}`);
 
-        const results = [];
+        const failures = [];
         let successCount = 0;
-        let errorCount = 0;
 
         try {
             // Upload files one by one
             for (let i = 0; i < files.length; i++) {
                 const file = files[i];
                 const fileIndex = i + 1;
-                
+
+                updateProgress(
+                    (i / files.length) * 100,
+                    `Uploading file ${fileIndex} of ${files.length}`,
+                    `Preparing: ${file.name}`
+                );
+
+                const sizeProblem = getSizeProblem(file);
+                if (sizeProblem) {
+                    failures.push(`${file.name}: ${sizeProblem}`);
+                    continue;
+                }
+
                 try {
-                    updateProgress(
-                        (i / files.length) * 100,
-                        `Uploading file ${fileIndex} of ${files.length}`,
-                        `Preparing: ${file.name}`
-                    );
-                    
-                    const result = await uploadFile(file, uploaderName, fileIndex, files.length);
-                    results.push(`✓ ${file.name}`);
+                    await uploadFile(file, uploaderName, fileIndex, files.length);
                     successCount++;
-                    
-                    // Small delay to show progress
-                    await new Promise(resolve => setTimeout(resolve, 100));
-                    
                 } catch (error) {
-                    console.error(`Error uploading ${file.name}:`, error);
-                    results.push(`✗ ${file.name}: ${error.message}`);
-                    errorCount++;
+                    // Server messages already start with the file name.
+                    failures.push(error.message.includes(': ') ? error.message : `${file.name}: ${error.message}`);
                 }
             }
 
-            // Show completion
             updateProgress(100, 'Upload complete!', `Processed ${files.length} file${files.length > 1 ? 's' : ''}`);
-            
+
             // Show final results after a brief pause
-            setTimeout(() => {
-                let message = '';
-                if (successCount > 0) {
-                    message += `Successfully uploaded ${successCount} media file${successCount > 1 ? 's' : ''}!`;
-                }
-                if (errorCount > 0) {
-                    message += `<br>${errorCount} file${errorCount > 1 ? 's' : ''} failed to upload.`;
-                }
-                
-                showMessage(message, successCount > 0 ? 'success' : 'error');
-                
-                // Reset form on success
-                if (successCount > 0) {
-                    form[0].reset();
-                    $('.selected-files').remove();
-                    dragDropMessage.show();
-                }
-            }, 1000);
+            await new Promise(resolve => setTimeout(resolve, 600));
+
+            let message = '';
+            if (successCount > 0) {
+                message += `<p>Successfully uploaded ${successCount} file${successCount > 1 ? 's' : ''}. Thank you! They will appear in the gallery once approved.</p>`;
+            }
+            if (failures.length > 0) {
+                // escapeHtml: file names are user-controlled.
+                message += `<p>${failures.length} file${failures.length > 1 ? 's' : ''} could not be uploaded:</p>`
+                    + `<ul>${failures.map(failure => `<li>${escapeHtml(failure)}</li>`).join('')}</ul>`;
+            }
+            showMessage(message, failures.length === 0 ? 'success' : (successCount > 0 ? 'info' : 'error'));
+
+            if (successCount > 0) {
+                fileInput.val('');
+                updateFileList([]);
+            }
 
         } catch (error) {
-            console.error('Upload process error:', error);
             showMessage('Upload process failed. Please try again.', 'error');
         } finally {
             // Re-enable button
-            submitButton.prop('disabled', false).text('Upload Media');
+            submitButton.prop('disabled', false).text(buttonText);
         }
     });
 
@@ -287,4 +277,4 @@ jQuery(document).ready(function($) {
             .html(message)
             .show();
     }
-}); 
+});

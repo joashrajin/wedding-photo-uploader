@@ -1,78 +1,27 @@
 <?php
 /**
- * Fired when the plugin is uninstalled.
- * 
- * IMPORTANT: This uninstall script preserves all uploaded media files.
- * Only plugin settings and database tables are removed.
- * 
- * The wedding photos and videos remain in /wp-content/uploads/wedding-photos/
- * so you don't lose your valuable media when uninstalling the plugin.
+ * Fired when the plugin is deleted from the Plugins screen.
+ *
+ * Removes the plugin's settings and its database table. Uploaded photos and
+ * videos are deliberately kept: they stay in the Media Library and in
+ * wp-content/uploads/wedding-photos/. Items that were never approved stay private.
+ *
+ * @package Wedding_Photo_Uploader
  */
 
-// If uninstall not called from WordPress, exit
 if (!defined('WP_UNINSTALL_PLUGIN')) {
-    die;
+    exit;
 }
 
 global $wpdb;
 
-// Remove plugin from active plugins
-$active_plugins = get_option('active_plugins');
-if (is_array($active_plugins)) {
-    $active_plugins = array_diff($active_plugins, array('wedding-photo-uploader/wedding-photo-uploader.php'));
-    update_option('active_plugins', array_values($active_plugins));
-}
+delete_option('wedding_photo_uploader_version');
+delete_option('wedding_photo_uploader_settings');
+delete_transient('wedding_photo_uploader_notified');
 
-// Remove plugin options and settings
+// Names used before 1.3.0.
 delete_option('wpu_version');
 delete_option('wpu_settings');
 
-// Remove plugin tables
-$table_name = $wpdb->prefix . 'wedding_photos';
-$wpdb->query("DROP TABLE IF EXISTS $table_name");
-
-// Clear any cached data
-wp_cache_flush();
-
-// Flush rewrite rules
-flush_rewrite_rules();
-
-// Log the preservation of media files
-error_log('WPU: Plugin uninstalled. Media files preserved in /wp-content/uploads/wedding-photos/');
-
-/**
- * MEDIA FILES PRESERVATION NOTICE:
- * 
- * All uploaded wedding photos and videos have been preserved in:
- * /wp-content/uploads/wedding-photos/
- * 
- * These files are NOT deleted during uninstallation to prevent data loss.
- * 
- * If you want to remove the media files as well, you can:
- * 1. Manually delete the /wp-content/uploads/wedding-photos/ directory
- * 2. Or use the code below (uncomment to enable):
- */
-
-/*
-// UNCOMMENT THIS BLOCK ONLY IF YOU WANT TO DELETE ALL MEDIA FILES
-// WARNING: This will permanently delete all uploaded photos and videos!
-
-$upload_dir = wp_upload_dir();
-$wpu_upload_dir = $upload_dir['basedir'] . '/wedding-photos';
-if (is_dir($wpu_upload_dir)) {
-    // Get all files in the directory
-    $files = glob("$wpu_upload_dir/*.*");
-    
-    // Delete all files
-    foreach ($files as $file) {
-        if (is_file($file)) {
-            unlink($file);
-        }
-    }
-    
-    // Remove the directory
-    rmdir($wpu_upload_dir);
-    
-    error_log('WPU: Media files deleted from /wp-content/uploads/wedding-photos/');
-}
-*/ 
+// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Removing the plugin's own table on uninstall.
+$wpdb->query("DROP TABLE IF EXISTS {$wpdb->prefix}wedding_photos");

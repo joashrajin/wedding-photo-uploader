@@ -1,6 +1,51 @@
 # Wedding Photo Uploader - Changelog
 
-## Version 1.2.0 (Current)
+## Version 1.3.0 (Current)
+**Release Date:** 2026-12-23
+**Privacy, bug fixes and WordPress.org review readiness**
+
+### Security and privacy
+- Pending and rejected uploads are now private attachments with random file names in
+  `uploads/wedding-photos/`. Before, they were public attachments: the REST API
+  (`/wp-json/wp/v2/media`) listed their addresses to anyone. Existing unapproved items
+  are made private on upgrade; their files keep their old names.
+- The endpoint now decides the file type from an allowlist of extensions and the file's
+  content, never from the type the browser claims.
+
+### Fixed
+- Bulk "Delete" removed only the list entry. The file, its thumbnails and the Media
+  Library entry stayed online. They are now deleted. Items deleted with an older version
+  may still be in the Media Library, so check there.
+- Guests were told a file failed, but not why.
+- The form advertised limits above what the server accepts, and refused videos over
+  200 MB whatever the setting.
+- "Clear Selection" could not be clicked, and custom button text was lost after an upload.
+- Lightbox captions never appeared.
+- Gallery columns, colours, font size, corner radius, alignment and spacing had no effect
+  on the front end.
+- The uploader block was missing from the editor before WordPress 6.6.
+- A global `input[type="file"]` rule hid file fields belonging to other plugins, and the
+  scripts and styles loaded on every page. They now load only with the blocks.
+- HEIC, AVI and MKV files were refused when the browser sent an empty or unusual type.
+- HEIC is only offered when the server can convert it. Otherwise it was accepted but
+  could never be shown.
+- The site-wide `upload_size_limit`, `upload_mimes` and `wp_check_filetype_and_ext`
+  filters are gone: they changed uploads outside this plugin.
+- Uninstalling no longer edits the list of active plugins.
+
+### New
+- Gallery block settings for media type, sort order and filter buttons.
+
+### Changed
+- All PHP names, options and filters use the prefix `wedding_photo_uploader_` instead of
+  `wpu_` (WordPress.org requires more than three letters). Settings are migrated.
+  **Custom code using the `wpu_*` filters must be updated:** `wpu_upload_rate_limit` is
+  now `wedding_photo_uploader_rate_limit`; for the others, replace the prefix.
+- SimpleLightbox updated from 2.14.2 to 2.14.3.
+
+---
+
+## Version 1.2.0
 **Release Date:** 2026-06-17
 **Feature: Email Notifications**
 

@@ -1,6 +1,14 @@
+/** @jsxRuntime classic */
+/** @jsx createElement */
+/** @jsxFrag Fragment */
+// The classic JSX runtime keeps the blocks working before WordPress 6.6, which
+// does not have the "react-jsx-runtime" script the automatic runtime needs.
+import { createElement, Fragment } from '@wordpress/element';
 /**
  * WordPress components for creating the block UI
  */
+import { __ } from '@wordpress/i18n';
+
 import {
   useBlockProps,
   InspectorControls,
@@ -33,23 +41,25 @@ export default function Edit({ attributes, setAttributes }) {
     borderRadius,
   } = attributes;
 
-  const blockProps = useBlockProps({
-    style: {
-      borderRadius: borderRadius,
-    }
-  });
+  const blockProps = useBlockProps();
+  const cardStyle = {
+    backgroundColor: attributes.backgroundColor,
+    color: attributes.textColor,
+    fontSize: attributes.fontSize,
+    borderRadius,
+  };
 
   return (
     <>
       <InspectorControls>
-        <PanelBody title="Form Settings">
+        <PanelBody title={__('Form Settings', 'wedding-photo-uploader')}>
           <TextControl
-            label="Submit Button Text"
+            label={__('Submit Button Text', 'wedding-photo-uploader')}
             value={submitButtonText}
             onChange={(value) => setAttributes({ submitButtonText: value })}
           />
           <RangeControl
-            label="Border Radius"
+            label={__('Border Radius', 'wedding-photo-uploader')}
             value={parseInt(borderRadius)}
             onChange={(value) => setAttributes({ borderRadius: value + 'px' })}
             min={0}
@@ -57,22 +67,22 @@ export default function Edit({ attributes, setAttributes }) {
           />
         </PanelBody>
         <PanelColorSettings
-          title="Color Settings"
+          title={__('Color Settings', 'wedding-photo-uploader')}
           initialOpen={false}
           colorSettings={[
             {
               value: attributes.backgroundColor,
               onChange: (color) => setAttributes({ backgroundColor: color }),
-              label: 'Background Color',
+              label: __('Background Color', 'wedding-photo-uploader'),
             },
             {
               value: attributes.textColor,
               onChange: (color) => setAttributes({ textColor: color }),
-              label: 'Text Color',
+              label: __('Text Color', 'wedding-photo-uploader'),
             },
           ]}
         />
-        <PanelBody title="Typography" initialOpen={false}>
+        <PanelBody title={__('Typography', 'wedding-photo-uploader')} initialOpen={false}>
           <FontSizePicker
             value={attributes.fontSize}
             onChange={(size) => setAttributes({ fontSize: size })}
@@ -81,13 +91,13 @@ export default function Edit({ attributes, setAttributes }) {
       </InspectorControls>
       
       <div {...blockProps}>
-        <div className="wedding-photo-uploader-block-edit">
+        <div className="wedding-photo-uploader-block-edit" style={cardStyle}>
           <RichText
             tagName="h2"
             className="wedding-photo-uploader-title"
             value={title}
             onChange={(value) => setAttributes({ title: value })}
-            placeholder="Enter form title"
+            placeholder={__('Enter form title', 'wedding-photo-uploader')}
           />
           
           <RichText
@@ -95,31 +105,31 @@ export default function Edit({ attributes, setAttributes }) {
             className="wedding-photo-uploader-description"
             value={description}
             onChange={(value) => setAttributes({ description: value })}
-            placeholder="Enter form description"
+            placeholder={__('Enter form description', 'wedding-photo-uploader')}
           />
           
           <div className="wedding-photo-uploader-form-preview">
             <div className="form-fields-preview">
               <div className="form-field-preview">
-                <label>Name</label>
+                <label>{__('Your Name *', 'wedding-photo-uploader')}</label>
                 <div className="input-preview"></div>
               </div>
               <div className="form-field-preview">
-                <label>Photos</label>
+                <label>{__('Select Photos & Videos *', 'wedding-photo-uploader')}</label>
                 <div className="file-input-preview"></div>
               </div>
             </div>
             
             <div className="submit-button-preview">
-                                  {submitButtonText || "Upload Media"}
+              {submitButtonText || __('Upload Media', 'wedding-photo-uploader')}
             </div>
           </div>
           
           <p className="wedding-photo-uploader-note">
-            This is a preview. The actual form will appear on the front end.
+            {__('This is a preview. The actual form will appear on the front end.', 'wedding-photo-uploader')}
           </p>
         </div>
       </div>
     </>
   );
-} 
+}

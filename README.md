@@ -3,7 +3,7 @@
 A WordPress plugin that lets wedding guests upload their own photos and videos,
 which the host moderates before they appear in a filterable, responsive gallery.
 
-- **Version:** 1.2.0
+- **Version:** 1.3.0
 - **Requires WordPress:** 5.8 or higher
 - **Requires PHP:** 7.4 or higher
 - **License:** [GPL-2.0-or-later](LICENSE)
@@ -12,7 +12,7 @@ which the host moderates before they appear in a filterable, responsive gallery.
 ## Features
 
 - Photo **and** video uploads (with separate size limits per type)
-- HEIF/HEIC support
+- HEIC/HEIF photos, converted to JPEG (WordPress 6.7+ on a server with HEIC support)
 - Real-time upload progress tracking
 - Admin moderation queue for both photos and videos (approve / reject)
 - Gallery display with filtering (photos / videos / both) and sorting (date / name / filename)
@@ -50,7 +50,7 @@ matches `wedding-photo-uploader.php`.
 ```
 wedding-photo-uploader.php   Plugin bootstrap (header, constants, hooks)
 uninstall.php                Cleanup on uninstall
-includes/                    PHP classes (uploader, gallery, admin, activator, …)
+includes/                    PHP classes (upload form, gallery, admin, activator)
 assets/                      Front-end & admin CSS/JS
 blocks/                      Gutenberg blocks (uploader + gallery): src/ and built build/
 create-zip.sh                Builds the distributable plugin zip

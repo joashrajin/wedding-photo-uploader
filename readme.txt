@@ -2,9 +2,9 @@
 Contributors: joashrajin
 Tags: wedding, photo, upload, gallery, video
 Requires at least: 5.8
-Tested up to: 6.6
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.2.0
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -20,7 +20,7 @@ be filtered and sorted.
 Features:
 
 * Photo **and** video uploads, with separate size limits per type
-* HEIF/HEIC support
+* HEIC/HEIF photos are accepted and converted to JPEG (needs WordPress 6.7+ and a server with HEIC support)
 * Real-time upload progress tracking
 * Admin moderation queue for photos and videos (approve / reject)
 * Gallery with filtering (photos / videos / both) and sorting (date / name / filename)
@@ -32,6 +32,22 @@ The plugin provides two blocks (no shortcodes are required):
 
 * **Uploader** (`wedding-photo-uploader/photo-form`) — the guest-facing upload form
 * **Gallery** (`wedding-photo-uploader/gallery`) — displays approved media with filtering and sorting
+
+= Privacy =
+
+Guests are asked for a name, which is stored with each upload and shown in the
+gallery unless you turn off "Show Uploader Info". The visitor's IP address is used
+for rate limiting and kept only as a hash for two minutes. Photos keep the
+information the camera saved in them, which can include where they were taken.
+The plugin does not contact any outside service.
+
+= Source code =
+
+The readable source of the blocks is included in `blocks/*/src`, and the full
+project with its build tools is at https://github.com/joashrajin/wedding-photo-uploader
+
+Bundled library: SimpleLightbox 2.14.3 by Andre Rinas (MIT licence),
+https://github.com/andreknieriem/simplelightbox
 
 == Installation ==
 
@@ -46,13 +62,31 @@ The plugin provides two blocks (no shortcodes are required):
 
 = What file types can guests upload? =
 
-Photos (including HEIF/HEIC) and videos. Allowed types and per-type size limits
-are configurable in the plugin settings.
+Photos (JPEG and PNG, plus HEIC/HEIF where your server can convert them) and videos
+(MP4, MOV, AVI, MKV and WebM). MP4 is the safest choice for video: AVI and MKV files
+are accepted, but most browsers cannot play them.
+
+= Why can guests not upload large videos? =
+
+You can set separate size limits for photos and videos in the plugin settings, but
+your server has its own limit too, and the lower one applies. The settings screen
+shows what your server accepts. Your host can raise it.
 
 = Do uploads appear immediately? =
 
 No. Uploads enter a moderation queue and only appear in the gallery after you
-approve them.
+approve them. Until then the files are private in your Media Library, are stored
+under names that cannot be guessed, and are not listed anywhere public.
+
+= Guests see "This page has expired" =
+
+The form contains a security token that lasts up to a day. If you use a page caching
+plugin, exclude the page with the upload form from the cache.
+
+= What happens to the photos if I delete the plugin? =
+
+They are kept. Deleting the plugin removes its settings and its list of uploads, but
+the photos and videos stay in your Media Library.
 
 = Does it use shortcodes? =
 
@@ -64,7 +98,32 @@ Yes. The site admin (the *Notification Email* address in the plugin settings)
 receives an email when new media is uploaded for review. Notifications are batched
 so a guest uploading many files only triggers one email.
 
+== Screenshots ==
+
+1. The upload form guests see.
+2. The gallery of approved photos and videos.
+3. The moderation screen, where you approve or reject uploads.
+4. The settings screen.
+
 == Changelog ==
+
+= 1.3.0 =
+* Privacy fix: uploads waiting for review, or rejected, are now private and stored
+  under random names. Before, their addresses were listed by the WordPress REST API.
+* Fixed: deleting an item now also deletes its file and thumbnails.
+* Fixed: guests now see why a file could not be uploaded, and the size limits shown
+  include the server's own limit.
+* Fixed: the Clear Selection button, lightbox captions, and the custom button text
+  after an upload.
+* Fixed: the gallery's columns, colours, font size, corner and alignment settings now
+  apply on the site, not only in the editor.
+* Fixed: HEIC, AVI and MKV files that some browsers send without a recognised type.
+* Fixed: both blocks now work in the editor on WordPress 5.8 to 6.5.
+* Fixed: the plugin's styles and scripts no longer load on, or affect, other pages.
+* New: choose which media the gallery shows, its order, and whether to show the
+  filter buttons, in the block settings.
+* Updated SimpleLightbox to 2.14.3.
+* Developers: all filters now start with `wedding_photo_uploader_` instead of `wpu_`.
 
 = 1.2.0 =
 * New: email notification to the site admin when guests upload new media for
@@ -117,6 +176,9 @@ so a guest uploading many files only triggers one email.
   gallery display, email notifications, and upload progress tracking.
 
 == Upgrade Notice ==
+
+= 1.3.0 =
+Important privacy fix: uploads awaiting review are no longer publicly reachable. If you use the plugin's wpu_ filters, rename them to wedding_photo_uploader_.
 
 = 1.2.0 =
 Adds email notifications to the site admin when new media is uploaded. Safe drop-in update.

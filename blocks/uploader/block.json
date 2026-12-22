@@ -1,23 +1,14 @@
 {
   "$schema": "https://schemas.wp.org/trunk/block.json",
-  "apiVersion": 2,
+  "apiVersion": 3,
   "name": "wedding-photo-uploader/photo-form",
-  "version": "0.1.0",
+  "version": "1.3.0",
   "title": "Wedding Media Uploader",
   "category": "widgets",
   "icon": "format-gallery",
   "description": "Upload form for wedding photos and videos requiring approval",
   "supports": {
     "html": false,
-    "color": {
-      "background": true,
-      "text": true,
-      "link": true
-    },
-    "typography": {
-      "fontSize": true,
-      "lineHeight": true
-    },
     "spacing": {
       "padding": true
     }
@@ -62,4 +53,4 @@
   "editorScript": "file:./build/index.js",
   "editorStyle": "file:./build/style-index.css",
   "style": "file:./build/style-index.css"
-} 
+}
