@@ -33,11 +33,22 @@ class Wedding_Photo_Uploader_Media {
     const MOVE = '_wedding_photo_uploader_move';
 
     /**
+     * Parts of an attachment's metadata that list its other sizes. Plugins that save
+     * extra formats list them under 'sources', here and for each size.
+     */
+    const SIZE_LISTS = array('sizes', 'sources');
+
+    /**
+     * Post meta that lists the files from before a picture was edited.
+     */
+    const BACKUPS = array('_wp_attachment_backup_sizes', '_wp_attachment_backup_sources');
+
+    /**
      * Absolute path of the directory for unapproved uploads.
      */
     public static function get_private_dir() {
         $uploads = wp_upload_dir(null, false);
-        return wp_normalize_path($uploads['basedir'] . '/' . self::FOLDER);
+        return $uploads['basedir'] . '/' . self::FOLDER;
     }
 
     /**
@@ -114,7 +125,7 @@ class Wedding_Photo_Uploader_Media {
         }
         $editor->maybe_exif_rotate();
         $type  = wp_check_filetype(wp_basename($path));
-        $saved = $editor->save(dirname($path) . '/' . self::get_random_name() . '.' . $type['ext'], $type['type']);
+        $saved = $editor->save(dirname($path) . '/' . pathinfo($path, PATHINFO_FILENAME) . '-' . self::get_random_name() . '.' . $type['ext'], $type['type']);
         if (is_wp_error($saved)) {
             return false;
         }
@@ -214,7 +225,9 @@ class Wedding_Photo_Uploader_Media {
                 wp_delete_file(dirname($file) . '/' . $name);
             }
         }
-        delete_post_meta($id, '_wp_attachment_backup_sizes');
+        foreach (self::BACKUPS as $key) {
+            delete_post_meta($id, $key);
+        }
         self::create_sizes($id, dirname($file) . '/' . $source);
         return true;
     }
@@ -336,7 +349,7 @@ class Wedding_Photo_Uploader_Media {
      * Whether a file is in the directory for unapproved uploads.
      */
     public static function is_private_path($path) {
-        return strpos(wp_normalize_path($path), self::get_private_dir() . '/') === 0;
+        return strpos(wp_normalize_path($path), wp_normalize_path(self::get_private_dir()) . '/') === 0;
     }
 
     /**
@@ -347,21 +360,21 @@ class Wedding_Photo_Uploader_Media {
     private static function get_file_names($id, $file) {
         $names    = array($file);
         $metadata = wp_get_attachment_metadata($id, true);
-        $backups  = get_post_meta($id, '_wp_attachment_backup_sizes', true);
-        $lists    = array(is_array($backups) ? $backups : array());
-
+        $lists    = array();
         if (is_array($metadata)) {
-            // Plugins that save extra formats list them under 'sources'.
             $names[] = $metadata['original_image'] ?? '';
-            $lists[] = $metadata['sources'] ?? array();
-            $lists[] = $metadata['sizes'] ?? array();
-            foreach ($metadata['sizes'] ?? array() as $size) {
-                $lists[] = $size['sources'] ?? array();
+            foreach (self::SIZE_LISTS as $key) {
+                $lists[] = $metadata[$key] ?? array();
             }
         }
-        foreach ($lists as $list) {
-            $names = array_merge($names, array_values(wp_list_pluck($list, 'file')));
+        foreach (self::BACKUPS as $key) {
+            $lists[] = (array) get_post_meta($id, $key, true);
         }
+        array_walk_recursive($lists, function ($value, $key) use (&$names) {
+            if ($key === 'file') {
+                $names[] = $value;
+            }
+        });
         return array_values(array_unique(array_map('wp_basename', array_filter($names))));
     }
 
@@ -408,12 +421,12 @@ class Wedding_Photo_Uploader_Media {
             ? self::rename_all($names, self::get_random_name())
             : array_combine($names, $names);
 
-        update_post_meta($id, self::MOVE, array(
+        update_post_meta($id, self::MOVE, wp_slash(array(
             'from'  => $source,
             'to'    => $target,
             'file'  => wp_basename($file),
             'names' => $renamed,
-        ));
+        )));
         return self::finish_move($id);
     }
 
@@ -444,6 +457,10 @@ class Wedding_Photo_Uploader_Media {
         // phpcs:enable
 
         $new_file = $plan['to'] . '/' . $plan['names'][$plan['file']];
+        if (!file_exists($new_file)) {
+            delete_post_meta($id, self::MOVE);
+            return false;
+        }
         update_attached_file($id, $new_file);
 
         $metadata = wp_get_attachment_metadata($id, true);
@@ -454,17 +471,18 @@ class Wedding_Photo_Uploader_Media {
             if (!empty($metadata['original_image'])) {
                 $metadata['original_image'] = self::get_new_name($metadata['original_image'], $plan['names']);
             }
-            if (!empty($metadata['sources'])) {
-                $metadata['sources'] = self::rename_sizes($metadata['sources'], $plan['names']);
-            }
-            if (!empty($metadata['sizes'])) {
-                $metadata['sizes'] = self::rename_sizes($metadata['sizes'], $plan['names']);
+            foreach (self::SIZE_LISTS as $key) {
+                if (!empty($metadata[$key])) {
+                    $metadata[$key] = self::rename_sizes($metadata[$key], $plan['names']);
+                }
             }
             wp_update_attachment_metadata($id, $metadata);
         }
-        $backups = get_post_meta($id, '_wp_attachment_backup_sizes', true);
-        if (is_array($backups)) {
-            update_post_meta($id, '_wp_attachment_backup_sizes', self::rename_sizes($backups, $plan['names']));
+        foreach (self::BACKUPS as $key) {
+            $backups = get_post_meta($id, $key, true);
+            if (is_array($backups)) {
+                update_post_meta($id, $key, wp_slash(self::rename_sizes($backups, $plan['names'])));
+            }
         }
         delete_post_meta($id, self::MOVE);
         return true;
@@ -498,14 +516,11 @@ class Wedding_Photo_Uploader_Media {
     }
 
     private static function rename_sizes($sizes, $renamed) {
-        foreach ($sizes as $key => $size) {
-            if (!empty($size['file'])) {
-                $sizes[$key]['file'] = self::get_new_name($size['file'], $renamed);
+        array_walk_recursive($sizes, function (&$value, $key) use ($renamed) {
+            if ($key === 'file') {
+                $value = self::get_new_name($value, $renamed);
             }
-            if (!empty($size['sources'])) {
-                $sizes[$key]['sources'] = self::rename_sizes($size['sources'], $renamed);
-            }
-        }
+        });
         return $sizes;
     }
 

@@ -38,6 +38,11 @@ class Wedding_Photo_Uploader_Form {
         'webm' => 'video/webm',
     );
 
+    /**
+     * The upload being saved: its path, and its attachment ID once it has one.
+     */
+    private $unfinished = null;
+
     public function __construct() {
         add_action('init', array($this, 'register_block'));
         add_action('wp_enqueue_scripts', array($this, 'enqueue_early'));
@@ -186,6 +191,9 @@ class Wedding_Photo_Uploader_Form {
      * Receive an upload. This endpoint is open to logged-out visitors.
      */
     public function handle_upload() {
+        add_action('add_attachment', array($this, 'note_attachment'), 0);
+        register_shutdown_function(array($this, 'discard_unfinished'));
+
         // Keep stray notices from other code out of the JSON response.
         ob_start();
 
@@ -389,25 +397,49 @@ class Wedding_Photo_Uploader_Form {
             Wedding_Photo_Uploader_Media::protect_private_dir();
         }
 
+        // Other plugins may act on new media, and fail.
         $file['name'] = $name;
-        add_filter('upload_dir', array('Wedding_Photo_Uploader_Media', 'filter_upload_dir'));
-        $upload = wp_handle_upload($file, array(
-            'test_form'                => false,
-            'mimes'                    => $allowed,
-            'unique_filename_callback' => array($this, 'random_filename'),
-        ));
-        remove_filter('upload_dir', array('Wedding_Photo_Uploader_Media', 'filter_upload_dir'));
+        try {
+            $error = $this->save_file($file, $kind, $allowed, $uploader_name);
+        } catch (Throwable $e) {
+            $error = $this->get_save_error($name);
+        }
+        if ($error) {
+            $this->discard_unfinished();
+            return new WP_Error('save', $error);
+        }
+        $this->unfinished = null;
+        return true;
+    }
 
+    /**
+     * Save a valid file, create its thumbnails and add it to the moderation queue.
+     *
+     * @return string What to tell the guest if that failed, or ''.
+     */
+    private function save_file($file, $kind, $allowed, $uploader_name) {
+        global $wpdb;
+
+        $name = $file['name'];
+        add_filter('upload_dir', array('Wedding_Photo_Uploader_Media', 'filter_upload_dir'));
+        try {
+            $upload = wp_handle_upload($file, array(
+                'test_form'                => false,
+                'mimes'                    => $allowed,
+                'unique_filename_callback' => array($this, 'random_filename'),
+            ));
+        } finally {
+            remove_filter('upload_dir', array('Wedding_Photo_Uploader_Media', 'filter_upload_dir'));
+        }
         if (isset($upload['error'])) {
-            return new WP_Error('upload', sprintf('%s: %s', $name, $upload['error']));
+            return sprintf('%s: %s', $name, $upload['error']);
         }
 
         // Clean photos before WordPress copies their camera data to every thumbnail.
         // HEIC is cleaned below, once WordPress has converted it.
         $is_heic = Wedding_Photo_Uploader_Media::is_heic($upload['file']);
         if ($kind === 'photo' && !$is_heic && !Wedding_Photo_Uploader_Media::clean_photo($upload['file'])) {
-            wp_delete_file($upload['file']);
-            return new WP_Error('content', $this->get_photo_error($name));
+            return $this->get_photo_error($name);
         }
 
         $attach_id = wp_insert_attachment(array(
@@ -417,36 +449,16 @@ class Wedding_Photo_Uploader_Form {
             'post_status'    => 'private', // Made public when an admin approves it.
             'meta_input'     => $kind === 'photo' && !$is_heic ? array(Wedding_Photo_Uploader_Media::CLEANED => 1) : array(),
         ), $upload['file'], 0, true);
-
         if (is_wp_error($attach_id)) {
-            wp_delete_file($upload['file']);
-            return new WP_Error('save', $this->get_save_error($name));
+            return $this->get_save_error($name);
         }
-
-        // Other plugins may act on new media, and fail.
-        try {
-            $error = $this->finish_item($attach_id, $upload['file'], $kind, $name, $uploader_name);
-        } catch (Throwable $e) {
-            $error = $this->get_save_error($name);
-        }
-        if ($error) {
-            Wedding_Photo_Uploader_Media::delete($attach_id);
-            return new WP_Error('save', $error);
-        }
-        return true;
-    }
-
-    /**
-     * Create a new upload's thumbnails and add it to the moderation queue.
-     *
-     * @return string What to tell the guest if that failed, or ''.
-     */
-    private function finish_item($attach_id, $path, $kind, $name, $uploader_name) {
-        global $wpdb;
 
         add_filter('wp_read_video_metadata', array($this, 'drop_cover'));
-        $metadata = wp_generate_attachment_metadata($attach_id, $path);
-        remove_filter('wp_read_video_metadata', array($this, 'drop_cover'));
+        try {
+            $metadata = wp_generate_attachment_metadata($attach_id, $upload['file']);
+        } finally {
+            remove_filter('wp_read_video_metadata', array($this, 'drop_cover'));
+        }
         wp_update_attachment_metadata($attach_id, $metadata);
 
         if ($kind === 'photo' && (empty($metadata['width'])
@@ -472,10 +484,43 @@ class Wedding_Photo_Uploader_Form {
             return $this->get_save_error($name);
         }
 
-        // Last, so that a photo the server gave up on halfway is left in the Media
+        // Last, so that if the server is stopped halfway, the upload is left in the Media
         // Library, where the owner can find and delete it.
         update_post_meta($attach_id, Wedding_Photo_Uploader_Media::UNAPPROVED, 1);
         return '';
+    }
+
+    /**
+     * Note the attachment made for the upload being saved.
+     */
+    public function note_attachment($attachment_id) {
+        if ($this->unfinished && !$this->unfinished['id']) {
+            $this->unfinished['id'] = $attachment_id;
+        }
+    }
+
+    /**
+     * Remove what is left of an upload that failed. Also runs when PHP stops, for
+     * example because a photo needs more memory than the server allows.
+     */
+    public function discard_unfinished() {
+        if (!$this->unfinished) {
+            return;
+        }
+        $path = $this->unfinished['path'];
+        $id   = $this->unfinished['id'];
+        $this->unfinished = null;
+
+        if ($id) {
+            Wedding_Photo_Uploader_Media::delete($id);
+        }
+        // Every file made from the upload starts with its random name.
+        $names = is_dir(dirname($path)) ? scandir(dirname($path)) : array();
+        foreach ($names as $name) {
+            if (strpos($name, pathinfo($path, PATHINFO_FILENAME)) === 0) {
+                wp_delete_file(dirname($path) . '/' . $name);
+            }
+        }
     }
 
     /**
@@ -507,6 +552,7 @@ class Wedding_Photo_Uploader_Form {
             $filename = Wedding_Photo_Uploader_Media::get_random_name() . strtolower($ext);
         } while (file_exists($dir . '/' . $filename));
 
+        $this->unfinished = array('path' => $dir . '/' . $filename, 'id' => 0);
         return $filename;
     }
 
