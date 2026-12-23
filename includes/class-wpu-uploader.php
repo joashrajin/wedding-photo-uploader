@@ -39,7 +39,7 @@ class Wedding_Photo_Uploader_Form {
     );
 
     /**
-     * The upload being saved: its path, and its attachment ID once it has one.
+     * The upload being saved: its path, its site, and its attachment ID once it has one.
      */
     private $unfinished = null;
 
@@ -494,9 +494,19 @@ class Wedding_Photo_Uploader_Form {
      * Note the attachment made for the upload being saved.
      */
     public function note_attachment($attachment_id) {
-        if ($this->unfinished && !$this->unfinished['id']) {
+        if ($this->unfinished && !$this->unfinished['id'] && $this->is_unfinished($attachment_id)) {
             $this->unfinished['id'] = $attachment_id;
         }
+    }
+
+    /**
+     * Whether an attachment is the upload being saved, and not other media that a
+     * plugin added meanwhile, or media with the same ID on another site of a network.
+     */
+    private function is_unfinished($attachment_id) {
+        $file = (string) get_attached_file($attachment_id, true);
+        return get_current_blog_id() === $this->unfinished['site']
+            && strpos(wp_basename($file), pathinfo($this->unfinished['path'], PATHINFO_FILENAME)) === 0;
     }
 
     /**
@@ -507,11 +517,16 @@ class Wedding_Photo_Uploader_Form {
         if (!$this->unfinished) {
             return;
         }
-        $path = $this->unfinished['path'];
-        $id   = $this->unfinished['id'];
-        $this->unfinished = null;
+        // A plugin that failed while it copied the upload to another site is still there.
+        while (is_multisite() && ms_is_switched() && get_current_blog_id() !== $this->unfinished['site']) {
+            restore_current_blog();
+        }
 
-        if ($id) {
+        $path   = $this->unfinished['path'];
+        $id     = $this->unfinished['id'];
+        $delete = $id && $this->is_unfinished($id);
+        $this->unfinished = null;
+        if ($delete) {
             Wedding_Photo_Uploader_Media::delete($id);
         }
         // Every file made from the upload starts with its random name.
@@ -552,7 +567,7 @@ class Wedding_Photo_Uploader_Form {
             $filename = Wedding_Photo_Uploader_Media::get_random_name() . strtolower($ext);
         } while (file_exists($dir . '/' . $filename));
 
-        $this->unfinished = array('path' => $dir . '/' . $filename, 'id' => 0);
+        $this->unfinished = array('path' => $dir . '/' . $filename, 'site' => get_current_blog_id(), 'id' => 0);
         return $filename;
     }
 
