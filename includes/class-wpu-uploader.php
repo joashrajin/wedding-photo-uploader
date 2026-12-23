@@ -1,755 +1,805 @@
 <?php
 /**
- * The uploader block functionality
+ * The guest upload form block and its upload endpoint.
+ *
+ * @package Wedding_Photo_Uploader
  */
 
-if ( ! defined( 'ABSPATH' ) ) {
-	exit;
+if (!defined('ABSPATH')) {
+    exit;
 }
 
-class WPU_Uploader {
-	/**
-	 * Register the uploader block
-	 */
-	public function register_block() {
-		register_block_type(
-			WPU_PLUGIN_DIR . 'blocks/uploader',
-			array(
-				'render_callback' => array( $this, 'render_block' ),
-			)
-		);
-	}
-
-	/**
-	 * Enqueue scripts and styles
-	 */
-	public function enqueue_scripts() {
-		// Only enqueue on frontend pages that might have the uploader block
-		if ( is_admin() ) {
-			return;
-		}
-
-		wp_enqueue_style( 'dashicons' );
-		wp_enqueue_style( 'wpu-styles', WPU_PLUGIN_URL . 'assets/css/styles.css', array(), WPU_VERSION );
-		wp_enqueue_script( 'wpu-scripts', WPU_PLUGIN_URL . 'assets/js/scripts.js', array( 'jquery' ), WPU_VERSION, true );
-
-		$settings = get_option( 'wpu_settings', array() );
-		wp_localize_script(
-			'wpu-scripts',
-			'wpu_ajax',
-			array(
-				'ajax_url'             => admin_url( 'admin-ajax.php' ),
-				'nonce'                => wp_create_nonce( 'wpu_upload_nonce' ),
-				'access_code_required' => ! empty( $settings['access_code_enabled'] ),
-				'max_photo_mb'         => isset( $settings['max_file_size'] ) ? absint( $settings['max_file_size'] ) : 50,
-				'max_video_mb'         => isset( $settings['video_max_size'] ) ? absint( $settings['video_max_size'] ) : 200,
-			)
-		);
-	}
-
-	/**
-	 * Server-side render callback for the block
-	 */
-	public function render_block( $attributes, $content ) {
-		// Get settings
-		$settings = get_option( 'wpu_settings', array() );
-
-		$declarations = array();
-		if ( ! empty( $attributes['backgroundColor'] ) ) {
-			$token = $this->css_token( $attributes['backgroundColor'] );
-			if ( '' !== $token ) {
-				$declarations[] = 'background-color: ' . $token;
-			}
-		}
-		if ( ! empty( $attributes['textColor'] ) ) {
-			$token = $this->css_token( $attributes['textColor'] );
-			if ( '' !== $token ) {
-				$declarations[] = 'color: ' . $token;
-			}
-		}
-		if ( ! empty( $attributes['fontSize'] ) ) {
-			$token = $this->css_token( $attributes['fontSize'] );
-			if ( '' !== $token ) {
-				$declarations[] = 'font-size: ' . $token;
-			}
-		}
-		if ( ! empty( $attributes['padding'] ) && is_array( $attributes['padding'] ) ) {
-			$padding = $attributes['padding'];
-			$top     = $this->css_token( isset( $padding['top'] ) ? $padding['top'] : '' );
-			$right   = $this->css_token( isset( $padding['right'] ) ? $padding['right'] : '' );
-			$bottom  = $this->css_token( isset( $padding['bottom'] ) ? $padding['bottom'] : '' );
-			$left    = $this->css_token( isset( $padding['left'] ) ? $padding['left'] : '' );
-			if ( '' !== $top && '' !== $right && '' !== $bottom && '' !== $left ) {
-				$declarations[] = 'padding: ' . $top . ' ' . $right . ' ' . $bottom . ' ' . $left;
-			}
-		}
-		if ( ! empty( $attributes['borderRadius'] ) ) {
-			$token = $this->css_token( $attributes['borderRadius'] );
-			if ( '' !== $token ) {
-				$declarations[] = 'border-radius: ' . $token;
-			}
-		}
-		$style_value = $this->filter_style_declarations( $declarations );
-
-		// Start output buffering
-		ob_start();
-		?>
-		<div class="wedding-photo-uploader"<?php echo '' !== $style_value ? ' style="' . esc_attr( $style_value ) . '"' : ''; ?>>
-			<h2 class="wedding-photo-uploader-title"><?php echo esc_html( $attributes['title'] ?? __( 'Share Your Wedding Media', 'wedding-photo-uploader' ) ); ?></h2>
-			<p class="wedding-photo-uploader-description"><?php echo esc_html( $attributes['description'] ?? __( 'Please upload your wedding photos and videos here. They will be reviewed before being added to the gallery.', 'wedding-photo-uploader' ) ); ?></p>
-			
-			<form id="wedding-photo-form" class="wpu-form" enctype="multipart/form-data">
-				<noscript>
-					<p class="wpu-noscript"><?php esc_html_e( 'JavaScript is required to upload files. Please enable it in your browser and reload the page.', 'wedding-photo-uploader' ); ?></p>
-				</noscript>
-				<div class="form-group">
-					<label for="uploader_name"><?php esc_html_e( 'Your Name *', 'wedding-photo-uploader' ); ?></label>
-					<input type="text" id="uploader_name" name="uploader_name" required autocomplete="name">
-				</div>
-
-				<?php if ( ! empty( $settings['access_code_enabled'] ) ) : ?>
-				<div class="form-group">
-					<label for="wpu_event_code"><?php esc_html_e( 'Event Access Code *', 'wedding-photo-uploader' ); ?></label>
-					<input type="password" id="wpu_event_code" name="wpu_event_code" required autocomplete="off">
-				</div>
-				<?php endif; ?>
-
-				<div class="wpu-hp-field" aria-hidden="true" style="position:absolute;left:-9999px;height:0;overflow:hidden;">
-					<label for="wpu_website"><?php esc_html_e( 'Website', 'wedding-photo-uploader' ); ?></label>
-					<input type="text" id="wpu_website" name="wpu_website" value="" tabindex="-1" autocomplete="off">
-				</div>
-				
-				<div class="form-group">
-					<label for="photo_upload"><?php esc_html_e( 'Select Photos & Videos *', 'wedding-photo-uploader' ); ?></label>
-					<div class="drag-drop-area">
-						<div class="drag-drop-message">
-							<i class="dashicons dashicons-upload" aria-hidden="true"></i>
-							<p><?php esc_html_e( 'Drag & drop photos and videos here or click to select', 'wedding-photo-uploader' ); ?></p>
-							<p class="small">
-							<?php
-								$accepted_formats = $settings['allowed_types'] ?? array( 'jpg', 'jpeg', 'png' );
-								$photo_size       = $settings['max_file_size'] ?? 50;
-								$video_size       = $settings['video_max_size'] ?? 200;
-								printf(
-									/* translators: 1: file extensions, 2: photo size in MB, 3: video size in MB, 4: maximum file count */
-									esc_html__( 'Accepted formats: %1$s (Photos: max %2$dMB, Videos: max %3$dMB, %4$d files max)', 'wedding-photo-uploader' ),
-									esc_html( implode( ', ', (array) $accepted_formats ) ),
-									absint( $photo_size ),
-									absint( $video_size ),
-									absint( $settings['max_files'] ?? 200 )
-								);
-							?>
-							</p>
-						</div>
-						<input type="file" id="photo_upload" name="photo_upload[]" multiple 
-								accept="<?php echo esc_attr( $this->get_accept_attribute( $settings ) ); ?>" required>
-					</div>
-				</div>
-				
-				<?php wp_nonce_field( 'wpu_upload_nonce', 'wpu_nonce' ); ?>
-				
-				<div class="form-group">
-					<button type="submit" id="submit-photos" class="wpu-submit-button">
-						<?php echo esc_html( $attributes['submitButtonText'] ?? __( 'Upload Files', 'wedding-photo-uploader' ) ); ?>
-					</button>
-				</div>
-				
-				<div id="upload-messages" class="wpu-status-message" role="status" aria-live="polite"></div>
-			</form>
-		</div>
-		<?php
-		return ob_get_clean();
-	}
-
-	/**
-	 * Handle photo upload
-	 */
-	public function handle_upload() {
-		// Start output buffering to prevent any accidental output
-		ob_start();
-
-		try {
-			// Clear any previous output that might interfere with JSON
-			if ( ob_get_length() ) {
-				ob_clean();
-			}
-
-			// Verify nonce
-			if ( ! isset( $_POST['wpu_nonce'] ) || ! wp_verify_nonce( sanitize_key( $_POST['wpu_nonce'] ), 'wpu_upload_nonce' ) ) {
-				throw new Exception( 'Security check failed. Please try again.' );
-			}
-
-			// Honeypot — bots only.
-			if ( ! empty( $_POST['wpu_website'] ) ) {
-				throw new Exception( 'Unable to process upload.' );
-			}
-
-			// This endpoint is reachable by anonymous visitors (wp_ajax_nopriv).
-			// Throttle per client to prevent resource-exhaustion abuse.
-			$this->enforce_rate_limit();
-
-			// Validate required fields
-			if ( empty( $_POST['uploader_name'] ) ) {
-				throw new Exception( 'Please provide your name.' );
-			}
-
-			$settings_early = get_option( 'wpu_settings', array() );
-			$event_code     = isset( $_POST['wpu_event_code'] ) ? sanitize_text_field( wp_unslash( $_POST['wpu_event_code'] ) ) : '';
-			if ( ! wpu_verify_event_access_code( $event_code ) ) {
-				if ( ! empty( $settings_early['access_code_enabled'] ) && empty( $settings_early['access_code_hash'] ) ) {
-					throw new Exception( 'Guest uploads are unavailable because the event access code is not configured. Please contact the site owner.' );
-				}
-				throw new Exception( 'Invalid event access code.' );
-			}
-
-			// Check if files were uploaded
-			if ( empty( $_FILES['photo_upload'] ) ) {
-				throw new Exception( 'Please select at least one file to upload.' );
-			}
-
-			$uploader_name    = sanitize_text_field( wp_unslash( $_POST['uploader_name'] ) );
-			$uploader_ip_hash = wpu_hash_client_ip( wpu_get_client_ip() );
-			$uploaded_files   = array();
-			$errors           = array();
-
-			// Get plugin settings with error handling
-			$settings = get_option( 'wpu_settings', array() );
-			if ( ! is_array( $settings ) ) {
-				$settings = array();
-			}
-
-			// Handle both single file and multiple file uploads
-			$files_to_process = array();
-
-			if ( is_array( $_FILES['photo_upload']['name'] ) ) {
-				// Multiple files upload (legacy support)
-				$file_count = count( $_FILES['photo_upload']['name'] );
-				for ( $i = 0; $i < $file_count; $i++ ) {
-					$files_to_process[] = array(
-						'name'     => $_FILES['photo_upload']['name'][ $i ],
-						'type'     => $_FILES['photo_upload']['type'][ $i ],
-						'tmp_name' => $_FILES['photo_upload']['tmp_name'][ $i ],
-						'error'    => $_FILES['photo_upload']['error'][ $i ],
-						'size'     => $_FILES['photo_upload']['size'][ $i ],
-					);
-				}
-			} else {
-				// Single file upload (new approach)
-				$files_to_process[] = array(
-					'name'     => $_FILES['photo_upload']['name'],
-					'type'     => $_FILES['photo_upload']['type'],
-					'tmp_name' => $_FILES['photo_upload']['tmp_name'],
-					'error'    => $_FILES['photo_upload']['error'],
-					'size'     => $_FILES['photo_upload']['size'],
-				);
-			}
-
-			// Cap the number of files accepted per request. The front-end uploads
-			// one file per request, so this only bounds abusive bulk requests.
-			$max_per_request = (int) apply_filters( 'wpu_max_files_per_request', 25 );
-			$batch_count     = count( $files_to_process );
-			if ( $batch_count > $max_per_request ) {
-				throw new Exception( sprintf( 'Too many files in one request. Please upload at most %d at a time.', $max_per_request ) );
-			}
-
-			if ( function_exists( 'wpu_check_uploader_limit' ) && ! wpu_check_uploader_limit( $uploader_name, $uploader_ip_hash, $batch_count ) ) {
-				throw new Exception( 'Upload limit reached. Please contact the site owner.' );
-			}
-
-			WPU_Security::$guest_upload_in_progress = true;
-
-			// Process each file
-			foreach ( $files_to_process as $file_data ) {
-				if ( $file_data['error'] !== UPLOAD_ERR_OK ) {
-					$errors[] = sprintf(
-						'Error uploading "%s": %s',
-						$file_data['name'],
-						$this->get_upload_error_message( $file_data['error'] )
-					);
-					continue;
-				}
-
-				$file = array(
-					'name'     => sanitize_file_name( $file_data['name'] ),
-					'type'     => sanitize_mime_type( $file_data['type'] ),
-					'tmp_name' => $file_data['tmp_name'],
-					'error'    => $file_data['error'],
-					'size'     => intval( $file_data['size'] ),
-				);
-
-				$plugin_mimes = WPU_Security::get_plugin_mimes();
-				$checked      = wp_check_filetype_and_ext( $file['tmp_name'], $file['name'], $plugin_mimes );
-				if ( empty( $checked['ext'] ) || empty( $checked['type'] ) ) {
-					$errors[] = sprintf( 'File "%s" is not a valid file format. Allowed formats: %s', $file['name'], implode( ', ', $this->get_allowed_extensions( $settings ) ) );
-					continue;
-				}
-
-				$verified_mime = $checked['type'];
-				$file_type     = WPU_Security::classify_file_type( $verified_mime );
-
-				// Validate file size using settings (different limits for photos vs videos)
-				$max_file_size = $this->get_max_file_size( $settings, $file_type );
-				if ( $file['size'] > $max_file_size ) {
-					$max_size_mb = $max_file_size / ( 1024 * 1024 );
-					$errors[]    = sprintf( 'File "%s" is too large. Maximum size for %ss is %dMB.', $file['name'], $file_type, $max_size_mb );
-					continue;
-				}
-
-				$allowed_types = array_values( array_unique( $plugin_mimes ) );
-				if ( ! in_array( $verified_mime, $allowed_types, true ) ) {
-					$errors[] = sprintf( 'File "%s" is not a valid file format.', $file['name'] );
-					continue;
-				}
-
-				// Upload file with error handling
-				$upload = wp_handle_upload(
-					$file,
-					array(
-						'test_form' => false,
-						'mimes'     => $plugin_mimes,
-					)
-				);
-
-				if ( isset( $upload['error'] ) ) {
-					$errors[] = sprintf( 'Error uploading "%s": %s', $file['name'], $upload['error'] );
-					continue;
-				}
-
-				if ( ! isset( $upload['file'] ) || ! isset( $upload['url'] ) ) {
-					$errors[] = sprintf( 'Error uploading "%s": Invalid upload response.', $file['name'] );
-					continue;
-				}
-
-				$final_mime = ! empty( $upload['type'] ) ? $upload['type'] : $verified_mime;
-				WPU_Security::strip_image_metadata( $upload['file'], $final_mime );
-
-				// Create attachment (private until approved)
-				$attachment = array(
-					'post_mime_type' => $final_mime,
-					'post_title'     => preg_replace( '/\.[^.]+$/', '', $file['name'] ),
-					'post_content'   => '',
-					'post_status'    => 'private',
-				);
-
-				$attach_id = wp_insert_attachment( $attachment, $upload['file'] );
-
-				if ( is_wp_error( $attach_id ) ) {
-					$errors[] = sprintf( 'Error creating attachment for "%s": %s', $file['name'], $attach_id->get_error_message() );
-					continue;
-				}
-
-				if ( ! $attach_id || $attach_id < 1 ) {
-					$errors[] = sprintf( 'Error creating attachment for "%s": Invalid attachment ID.', $file['name'] );
-					continue;
-				}
-
-				WPU_Security::mark_guest_attachment_pending( $attach_id );
-
-				// Generate metadata and thumbnails
-				if ( file_exists( ABSPATH . 'wp-admin/includes/image.php' ) ) {
-					require_once ABSPATH . 'wp-admin/includes/image.php';
-					$attach_data = wp_generate_attachment_metadata( $attach_id, $upload['file'] );
-					wp_update_attachment_metadata( $attach_id, $attach_data );
-				}
-
-				// Save to custom table with error handling
-				global $wpdb;
-				$table_name = $wpdb->prefix . 'wedding_photos';
-
-				// Verify table exists
-				// Note: Table names cannot be parameterized in prepared statements
-				$table_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table_name ) );
-				if ( $table_exists != $table_name ) {
-					$errors[] = sprintf( 'Database table missing. Please deactivate and reactivate the plugin.' );
-					wp_delete_attachment( $attach_id, true );
-					continue;
-				}
-
-				$result = $wpdb->insert(
-					$table_name,
-					array(
-						'image_id'      => $attach_id,
-						'uploader_name' => $uploader_name,
-						'uploader_ip'   => $uploader_ip_hash,
-						'filename'      => basename( $upload['file'] ),
-						'file_type'     => $file_type,
-						'status'        => 'pending',
-						'date_uploaded' => current_time( 'mysql' ),
-					),
-					array( '%d', '%s', '%s', '%s', '%s', '%s', '%s' )
-				);
-
-				if ( $result === false ) {
-					$wpdb_error = $wpdb->last_error ? $wpdb->last_error : 'Unknown database error';
-					error_log( 'Wedding Photo Uploader - Database Error: ' . $wpdb_error );
-					$errors[] = sprintf( 'Error saving "%s" to database. Please try again.', $file['name'] );
-					wp_delete_attachment( $attach_id, true );
-					continue;
-				}
-
-				$uploaded_files[] = $file['name'];
-			}
-
-			WPU_Security::$guest_upload_in_progress = false;
-
-			if ( ! empty( $errors ) ) {
-				throw new Exception( implode( '<br>', $errors ) );
-			}
-
-			if ( empty( $uploaded_files ) ) {
-				throw new Exception( 'No files were uploaded successfully.' );
-			}
-
-			// Let the site admin know new media is awaiting moderation. Best-effort
-			// and debounced; a mail failure must never fail the upload response.
-			try {
-				$this->maybe_send_upload_notification();
-			} catch ( Throwable $mail_error ) {
-				// ignore — notification is non-critical
-			}
-
-			// Clear output buffer before sending JSON
-			ob_clean();
-
-			// Return success message
-			$success_message = sprintf(
-				'Successfully uploaded %d file(s). They will be reviewed by an administrator.',
-				count( $uploaded_files )
-			);
-
-			wp_send_json_success( $success_message );
-
-		} catch ( Exception $e ) {
-			WPU_Security::$guest_upload_in_progress = false;
-			// Clear output buffer before sending error JSON
-			ob_clean();
-
-			// Log the error for debugging
-			error_log( 'Wedding Photo Uploader - Upload Error: ' . $e->getMessage() );
-
-			wp_send_json_error( $e->getMessage() );
-		} catch ( Throwable $e ) {
-			WPU_Security::$guest_upload_in_progress = false;
-			// Catch any other PHP errors
-			ob_clean();
-
-			// Log the error for debugging
-			error_log( 'Wedding Photo Uploader - Fatal Error: ' . $e->getMessage() );
-
-			wp_send_json_error( 'A system error occurred. Please try again.' );
-		}
-
-		// Cleanup output buffer
-		if ( ob_get_level() ) {
-			ob_end_clean();
-		}
-	}
-
-	/**
-	 * Per-IP rate limit for the anonymous upload endpoint.
-	 *
-	 * Uses a short rolling window stored in a transient. The default ceiling is
-	 * generous enough for a wedding's worth of guests sharing one connection,
-	 * while still bounding automated flooding. Tune via the 'wpu_upload_rate_limit'
-	 * filter (max requests per minute per IP).
-	 *
-	 * @throws Exception when the limit is exceeded.
-	 */
-	private function enforce_rate_limit() {
-		$ip = $this->get_client_ip();
-		if ( empty( $ip ) ) {
-			return; // Cannot identify the client; skip rather than block everyone.
-		}
-
-		$max_per_minute = (int) apply_filters( 'wpu_upload_rate_limit', 30 );
-		if ( $max_per_minute < 1 ) {
-			return; // Rate limiting disabled via filter.
-		}
-
-		$ip_key = wpu_hash_client_ip( $ip );
-		$bucket = (int) floor( time() / MINUTE_IN_SECONDS );
-		$key    = 'wpu_u_rl_' . substr( $ip_key, 0, 32 ) . '_' . $bucket;
-		$count  = (int) get_transient( $key );
-
-		if ( $count >= $max_per_minute ) {
-			throw new Exception( 'Too many uploads from your connection. Please wait a moment and try again.' );
-		}
-
-		set_transient( $key, $count + 1, 2 * MINUTE_IN_SECONDS );
-
-		$max_per_hour = (int) apply_filters( 'wpu_upload_rate_limit_hourly', 120, $ip );
-		if ( $max_per_hour > 0 ) {
-			$hour_bucket = (int) floor( time() / HOUR_IN_SECONDS );
-			$hour_key    = 'wpu_u_rl_h_' . substr( $ip_key, 0, 32 ) . '_' . $hour_bucket;
-			$hour_count  = (int) get_transient( $hour_key );
-			if ( $hour_count >= $max_per_hour ) {
-				throw new Exception( 'Upload limit reached for your connection. Please try again later.' );
-			}
-			set_transient( $hour_key, $hour_count + 1, 2 * HOUR_IN_SECONDS );
-		}
-
-		$max_per_day = (int) apply_filters( 'wpu_upload_rate_limit_daily', 400, $ip );
-		if ( $max_per_day > 0 ) {
-			$day_bucket = gmdate( 'Ymd' );
-			$day_key    = 'wpu_u_rl_d_' . substr( $ip_key, 0, 32 ) . '_' . $day_bucket;
-			$day_count  = (int) get_transient( $day_key );
-			if ( $day_count >= $max_per_day ) {
-				throw new Exception( 'Daily upload limit reached. Please try again tomorrow.' );
-			}
-			set_transient( $day_key, $day_count + 1, DAY_IN_SECONDS + HOUR_IN_SECONDS );
-		}
-	}
-
-	/**
-	 * Best-effort client IP for rate limiting. Validates the address and does
-	 * not trust proxy headers (which are spoofable).
-	 *
-	 * @return string Validated IP address, or '' if unavailable.
-	 */
-	private function get_client_ip() {
-		return wpu_get_client_ip();
-	}
-
-	/**
-	 * Send the site admin a (debounced) notification that new media has been
-	 * uploaded and is awaiting moderation. The upload form does not collect guest
-	 * emails, so the recipient is the configured notification_email (falling back
-	 * to the site admin email). A short global throttle keeps a burst of
-	 * single-file uploads — or abuse of the public endpoint — from flooding the
-	 * inbox. Disable by returning an empty recipient via 'wpu_notification_recipient'.
-	 */
-	private function maybe_send_upload_notification() {
-		$settings = get_option( 'wpu_settings', array() );
-		$to       = ( is_array( $settings ) && ! empty( $settings['notification_email'] ) )
-			? sanitize_email( $settings['notification_email'] )
-			: get_option( 'admin_email' );
-		$to       = apply_filters( 'wpu_notification_recipient', $to );
-		if ( empty( $to ) || ! is_email( $to ) ) {
-			return;
-		}
-
-		// Global debounce: many uploads in a short span send at most one email.
-		$window = (int) apply_filters( 'wpu_notification_throttle', 15 * MINUTE_IN_SECONDS );
-		if ( $window > 0 ) {
-			if ( get_transient( 'wpu_upload_notified' ) ) {
-				return;
-			}
-			set_transient( 'wpu_upload_notified', 1, $window );
-		}
-
-		global $wpdb;
-		$table_name = $wpdb->prefix . 'wedding_photos';
-		$pending    = (int) $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT COUNT(*) FROM $table_name WHERE status = %s",
-				'pending'
-			)
-		);
-
-		$site_name    = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
-		$moderate_url = admin_url( 'admin.php?page=wedding-photo-uploader' );
-
-		/* translators: %s: site name */
-		$subject = sprintf( __( '[%s] New wedding media awaiting review', 'wedding-photo-uploader' ), $site_name );
-		/* translators: 1: number of items awaiting review, 2: admin moderation URL */
-		$message = sprintf(
-			__( "New wedding media has been uploaded and is waiting for your approval.\n\nItems currently awaiting review: %1\$d\n\nReview them here:\n%2\$s", 'wedding-photo-uploader' ),
-			$pending,
-			$moderate_url
-		);
-
-		wp_mail(
-			$to,
-			apply_filters( 'wpu_notification_subject', $subject ),
-			apply_filters( 'wpu_notification_message', $message, $pending )
-		);
-	}
-
-	/**
-	 * Get upload error message
-	 */
-	private function get_upload_error_message( $error_code ) {
-		switch ( $error_code ) {
-			case UPLOAD_ERR_INI_SIZE:
-				return 'The uploaded file exceeds the upload_max_filesize directive in php.ini.';
-			case UPLOAD_ERR_FORM_SIZE:
-				return 'The uploaded file exceeds the MAX_FILE_SIZE directive that was specified in the HTML form.';
-			case UPLOAD_ERR_PARTIAL:
-				return 'The uploaded file was only partially uploaded.';
-			case UPLOAD_ERR_NO_FILE:
-				return 'No file was uploaded.';
-			case UPLOAD_ERR_NO_TMP_DIR:
-				return 'Missing a temporary folder.';
-			case UPLOAD_ERR_CANT_WRITE:
-				return 'Failed to write file to disk.';
-			case UPLOAD_ERR_EXTENSION:
-				return 'A PHP extension stopped the file upload.';
-			default:
-				return 'Unknown upload error.';
-		}
-	}
-
-	/**
-	 * Determine file type based on MIME type
-	 */
-	private function get_file_type( $mime_type ) {
-		$photo_types = array( 'image/jpeg', 'image/png', 'image/heif', 'image/heic', 'image/gif', 'image/webp' );
-		$video_types = array( 'video/mp4', 'video/quicktime', 'video/x-msvideo', 'video/x-matroska', 'video/webm' );
-
-		if ( in_array( $mime_type, $photo_types ) ) {
-			return 'photo';
-		} elseif ( in_array( $mime_type, $video_types ) ) {
-			return 'video';
-		}
-
-		return 'photo'; // default fallback
-	}
-
-	/**
-	 * Get maximum file size based on file type
-	 */
-	private function get_max_file_size( $settings, $file_type ) {
-		if ( $file_type === 'video' ) {
-			$max_size = isset( $settings['video_max_size'] ) ? $settings['video_max_size'] : 200;
-		} else {
-			$max_size = isset( $settings['max_file_size'] ) ? $settings['max_file_size'] : 50;
-		}
-
-		return $max_size * 1024 * 1024; // Convert MB to bytes
-	}
-
-	/**
-	 * Get allowed MIME types based on settings
-	 */
-	private function get_allowed_mime_types( $settings ) {
-		$mime_types = array();
-
-		// Get allowed types from settings
-		$allowed_types = isset( $settings['allowed_types'] ) ? $settings['allowed_types'] : array( 'jpg', 'jpeg', 'png' );
-
-		// Map extensions to MIME types
-		$extension_to_mime = array(
-			'jpg'  => 'image/jpeg',
-			'jpeg' => 'image/jpeg',
-			'png'  => 'image/png',
-			'heif' => 'image/heif',
-			'heic' => 'image/heic',
-			'gif'  => 'image/gif',
-			'webp' => 'image/webp',
-			'mp4'  => 'video/mp4',
-			'mov'  => 'video/quicktime',
-			'avi'  => 'video/x-msvideo',
-			'mkv'  => 'video/x-matroska',
-			'webm' => 'video/webm',
-		);
-
-		foreach ( $allowed_types as $ext ) {
-			if ( isset( $extension_to_mime[ $ext ] ) ) {
-				$mime_types[] = $extension_to_mime[ $ext ];
-			}
-		}
-
-		return $mime_types;
-	}
-
-	/**
-	 * Get allowed extensions based on settings
-	 */
-	private function get_allowed_extensions( $settings ) {
-		return isset( $settings['allowed_types'] ) ? $settings['allowed_types'] : array( 'jpg', 'jpeg', 'png' );
-	}
-
-	/**
-	 * Keep a CSS token, adding px to a bare number.
-	 *
-	 * Named colors, hsl(), var(), and clamp() are left intact for safecss_filter_attr().
-	 *
-	 * @param mixed $value Raw CSS token.
-	 * @return string
-	 */
-	private function css_token( $value ) {
-		$value = trim( (string) $value );
-		if ( '' === $value ) {
-			return '';
-		}
-		if ( preg_match( '/^[0-9]*\.?[0-9]+$/', $value ) ) {
-			return $value . 'px';
-		}
-		return $value;
-	}
-
-	/**
-	 * Filter declarations through core safecss_filter_attr(), and keep hsl()/hsla() colors it drops.
-	 *
-	 * @param string[] $declarations CSS declarations.
-	 * @return string
-	 */
-	private function filter_style_declarations( $declarations ) {
-		if ( empty( $declarations ) ) {
-			return '';
-		}
-		if ( ! function_exists( 'safecss_filter_attr' ) ) {
-			require_once ABSPATH . 'wp-includes/kses.php';
-		}
-
-		$filtered = safecss_filter_attr( implode( '; ', $declarations ) );
-		$kept     = array();
-		if ( is_string( $filtered ) && '' !== trim( $filtered ) ) {
-			$kept = array_filter( array_map( 'trim', explode( ';', $filtered ) ) );
-		}
-
-		foreach ( $declarations as $declaration ) {
-			$declaration = trim( $declaration );
-			if ( $this->is_hsl_color_declaration( $declaration ) && ! in_array( $declaration, $kept, true ) ) {
-				$kept[] = $declaration;
-			}
-		}
-
-		return implode( '; ', $kept );
-	}
-
-	/**
-	 * hsl() and hsla() color values are not in core's function allow-list.
-	 *
-	 * @param string $declaration One CSS declaration.
-	 * @return bool
-	 */
-	private function is_hsl_color_declaration( $declaration ) {
-		return (bool) preg_match(
-			'/^(?:background-color|color)\s*:\s*hsla?\(\s*[0-9.]+\s*,\s*[0-9.]+%\s*,\s*[0-9.]+%(?:\s*,\s*(?:0|1|0?\.[0-9]+))?\s*\)$/i',
-			$declaration
-		);
-	}
-
-	/**
-	 * Generate accept attribute for file input
-	 */
-	private function get_accept_attribute( $settings ) {
-		$allowed_types = $this->get_allowed_extensions( $settings );
-		$accept_values = array();
-
-		// Map extensions to accept attribute values
-		$extension_to_accept = array(
-			'jpg'  => 'image/jpeg',
-			'jpeg' => 'image/jpeg',
-			'png'  => 'image/png',
-			'heif' => 'image/heif',
-			'heic' => 'image/heic',
-			'gif'  => 'image/gif',
-			'webp' => 'image/webp',
-			'mp4'  => 'video/mp4',
-			'mov'  => 'video/quicktime',
-			'avi'  => 'video/x-msvideo',
-			'mkv'  => 'video/x-matroska',
-			'webm' => 'video/webm',
-		);
-
-		foreach ( $allowed_types as $ext ) {
-			if ( isset( $extension_to_accept[ $ext ] ) ) {
-				$accept_values[] = $extension_to_accept[ $ext ];
-			}
-		}
-
-		return implode( ',', $accept_values );
-	}
+class Wedding_Photo_Uploader_Form {
+    const NONCE_ACTION = 'wedding_photo_uploader_upload';
+    const NONCE_FIELD  = 'wedding_photo_uploader_nonce';
+    const CODE_FIELD   = 'wedding_photo_uploader_code';
+
+    /**
+     * A field guests cannot see. Only automated spam fills it in.
+     */
+    const TRAP_FIELD = 'wedding_photo_uploader_extra';
+
+    /**
+     * Every media type the plugin can accept, by file extension. The types must
+     * match WordPress's own list, or wp_handle_upload() refuses the file.
+     */
+    const MIME_TYPES = array(
+        'jpg'  => 'image/jpeg',
+        'jpeg' => 'image/jpeg',
+        'png'  => 'image/png',
+        'heif' => 'image/heif',
+        'heic' => 'image/heic',
+        'gif'  => 'image/gif',
+        'webp' => 'image/webp',
+        'mp4'  => 'video/mp4',
+        'mov'  => 'video/quicktime',
+        'avi'  => 'video/avi',
+        'mkv'  => 'video/x-matroska',
+        'webm' => 'video/webm',
+    );
+
+    /**
+     * The upload being saved: its path, its site, and its attachment ID once it has one.
+     */
+    private $unfinished = null;
+
+    public function __construct() {
+        add_action('init', array($this, 'register_block'));
+        add_action('wp_enqueue_scripts', array($this, 'enqueue_early'));
+        add_action('wp_ajax_wedding_photo_uploader_upload', array($this, 'handle_upload'));
+        add_action('wp_ajax_nopriv_wedding_photo_uploader_upload', array($this, 'handle_upload'));
+    }
+
+    /**
+     * Register the uploader block and its front-end assets.
+     */
+    public function register_block() {
+        wp_register_style('wedding-photo-uploader', WEDDING_PHOTO_UPLOADER_URL . 'assets/css/styles.css', array('dashicons'), WEDDING_PHOTO_UPLOADER_VERSION);
+        wp_register_script('wedding-photo-uploader-form', WEDDING_PHOTO_UPLOADER_URL . 'assets/js/scripts.js', array('jquery'), WEDDING_PHOTO_UPLOADER_VERSION, true);
+
+        register_block_type(WEDDING_PHOTO_UPLOADER_DIR . 'blocks/uploader', array(
+            'render_callback' => array($this, 'render_block'),
+        ));
+    }
+
+    /**
+     * Load the stylesheet in the head when the page is known to contain the block.
+     * Anywhere else (widgets, templates) render_block() loads it.
+     */
+    public function enqueue_early() {
+        if (is_singular() && has_block('wedding-photo-uploader/photo-form')) {
+            wp_enqueue_style('wedding-photo-uploader');
+        }
+    }
+
+    /**
+     * Server-side render callback for the block.
+     */
+    public function render_block($attributes) {
+        $settings   = $this->get_settings();
+        $extensions = $this->get_allowed_extensions($settings);
+        $max_photo  = $this->get_max_file_size($settings, 'photo');
+        $max_video  = $this->get_max_file_size($settings, 'video');
+
+        wp_enqueue_style('wedding-photo-uploader');
+        wp_enqueue_script('wedding-photo-uploader-form');
+        wp_localize_script('wedding-photo-uploader-form', 'weddingPhotoUploader', array(
+            'ajaxUrl'       => admin_url('admin-ajax.php'),
+            'maxPhotoBytes' => $max_photo,
+            'maxVideoBytes' => $max_video,
+        ));
+
+        $styles = array();
+        if (!empty($attributes['fontSize'])) {
+            $styles[] = 'font-size: ' . $this->add_css_unit($attributes['fontSize']);
+        }
+        if (!empty($attributes['padding']) && is_array($attributes['padding'])) {
+            $padding = array_merge(array('top' => 0, 'right' => 0, 'bottom' => 0, 'left' => 0), $attributes['padding']);
+            $styles[] = 'padding: ' . implode(' ', array(
+                $this->add_css_unit($padding['top']),
+                $this->add_css_unit($padding['right']),
+                $this->add_css_unit($padding['bottom']),
+                $this->add_css_unit($padding['left']),
+            ));
+        }
+        if (isset($attributes['borderRadius']) && $attributes['borderRadius'] !== '') {
+            $styles[] = 'border-radius: ' . $this->add_css_unit($attributes['borderRadius']);
+        }
+
+        $styles = $styles ? array(safecss_filter_attr(implode('; ', $styles))) : array();
+
+        // Checked separately, because safecss_filter_attr() refuses rgb() and hsl().
+        foreach (array('background-color' => 'backgroundColor', 'color' => 'textColor') as $property => $name) {
+            $color = Wedding_Photo_Uploader_Gallery::sanitize_color($attributes[$name] ?? '');
+            if ($color !== '') {
+                $styles[] = $property . ': ' . $color;
+            }
+        }
+
+        $wrapper = array('class' => 'wedding-photo-uploader');
+        if ($styles) {
+            $wrapper['style'] = implode('; ', $styles) . ';';
+        }
+
+        $title       = $attributes['title'] ?? __('Share Your Wedding Media', 'wedding-photo-uploader');
+        $description = $attributes['description'] ?? __('Please upload your wedding photos and videos here. They will be reviewed before being added to the gallery.', 'wedding-photo-uploader');
+        $button      = !empty($attributes['submitButtonText']) ? $attributes['submitButtonText'] : __('Upload Media', 'wedding-photo-uploader');
+
+        ob_start();
+        ?>
+        <div <?php echo Wedding_Photo_Uploader_Gallery::get_wrapper_attributes($wrapper); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Core escapes these attributes. ?>>
+            <h2 class="wedding-photo-uploader-title"><?php echo wp_kses_post($title); ?></h2>
+            <p class="wedding-photo-uploader-description"><?php echo wp_kses_post($description); ?></p>
+
+            <form id="wedding-photo-form" class="wpu-form" method="post" enctype="multipart/form-data">
+                <noscript>
+                    <p class="wpu-noscript"><?php esc_html_e('JavaScript is required to upload files. Please enable it in your browser and reload the page.', 'wedding-photo-uploader'); ?></p>
+                </noscript>
+                <div class="form-group">
+                    <label for="uploader_name"><?php esc_html_e('Your Name *', 'wedding-photo-uploader'); ?></label>
+                    <input type="text" id="uploader_name" name="uploader_name" maxlength="100" autocomplete="name" required>
+                </div>
+
+                <?php if (!empty($settings['access_code_enabled'])): ?>
+                    <div class="form-group">
+                        <label for="<?php echo esc_attr(self::CODE_FIELD); ?>"><?php esc_html_e('Event Access Code *', 'wedding-photo-uploader'); ?></label>
+                        <input type="text" id="<?php echo esc_attr(self::CODE_FIELD); ?>" name="<?php echo esc_attr(self::CODE_FIELD); ?>" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+                    </div>
+                <?php endif; ?>
+
+                <div class="form-group">
+                    <label for="photo_upload"><?php esc_html_e('Select Photos & Videos *', 'wedding-photo-uploader'); ?></label>
+                    <div class="drag-drop-area">
+                        <div class="drag-drop-message">
+                            <i class="dashicons dashicons-upload" aria-hidden="true"></i>
+                            <p><?php esc_html_e('Drag & drop photos and videos here or click to select', 'wedding-photo-uploader'); ?></p>
+                            <p class="small"><?php
+                                echo esc_html(sprintf(
+                                    /* translators: 1: list of file extensions, 2: photo size limit such as "20 MB", 3: video size limit, 4: number of files */
+                                    __('Accepted formats: %1$s (Photos: max %2$s, Videos: max %3$s, %4$d files max)', 'wedding-photo-uploader'),
+                                    implode(', ', $extensions),
+                                    size_format($max_photo),
+                                    size_format($max_video),
+                                    $this->get_max_files($settings)
+                                ));
+                            ?></p>
+                        </div>
+                        <input type="file" id="photo_upload" name="photo_upload[]" multiple
+                               accept="<?php echo esc_attr($this->get_accept_attribute($extensions)); ?>" required>
+                    </div>
+                </div>
+
+                <div class="wpu-extra-field" aria-hidden="true">
+                    <label for="<?php echo esc_attr(self::TRAP_FIELD); ?>"><?php esc_html_e('Leave this field empty', 'wedding-photo-uploader'); ?></label>
+                    <input type="text" id="<?php echo esc_attr(self::TRAP_FIELD); ?>" name="<?php echo esc_attr(self::TRAP_FIELD); ?>" tabindex="-1" autocomplete="off">
+                </div>
+
+                <?php wp_nonce_field(self::NONCE_ACTION, self::NONCE_FIELD, false); ?>
+
+                <div class="form-group">
+                    <button type="submit" id="submit-photos" class="wpu-submit-button"><?php echo esc_html($button); ?></button>
+                </div>
+
+                <div id="upload-messages" class="wpu-status-message" role="status" aria-live="polite"></div>
+            </form>
+        </div>
+        <?php
+        return ob_get_clean();
+    }
+
+    /**
+     * Receive an upload. This endpoint is open to logged-out visitors.
+     */
+    public function handle_upload() {
+        add_action('add_attachment', array($this, 'note_attachment'), 0);
+        register_shutdown_function(array($this, 'discard_unfinished'));
+
+        // Keep stray notices from other code out of the JSON response.
+        ob_start();
+
+        try {
+            $result = $this->process_upload();
+        } catch (Throwable $e) {
+            $result = new WP_Error('system_error', __('A system error occurred. Please try again.', 'wedding-photo-uploader'));
+        }
+
+        ob_end_clean();
+
+        if (is_wp_error($result)) {
+            wp_send_json_error(array(
+                'message' => implode("\n", $result->get_error_messages()),
+                // Sending the other files would fail in the same way.
+                'stop'    => in_array('stop', array_map(array($result, 'get_error_data'), $result->get_error_codes()), true),
+            ));
+        }
+
+        wp_send_json_success(sprintf(
+            /* translators: %d: number of files */
+            _n('Successfully uploaded %d file. It will be reviewed by an administrator.', 'Successfully uploaded %d files. They will be reviewed by an administrator.', $result, 'wedding-photo-uploader'),
+            $result
+        ));
+    }
+
+    /**
+     * Validate the request and store its files.
+     *
+     * @return int|WP_Error Number of files stored, or what went wrong.
+     */
+    private function process_upload() {
+        if (!check_ajax_referer(self::NONCE_ACTION, self::NONCE_FIELD, false)) {
+            return new WP_Error('expired', __('This page has expired. Please reload it and try again.', 'wedding-photo-uploader'), 'stop');
+        }
+
+        if (!empty($_POST[self::TRAP_FIELD])) {
+            return new WP_Error('trap', __('This upload could not be accepted. Please reload the page and try again.', 'wedding-photo-uploader'), 'stop');
+        }
+
+        // Throttle per client to prevent resource-exhaustion abuse.
+        if (!$this->check_rate_limit()) {
+            return new WP_Error('rate_limit', __('Too many uploads from your connection. Please wait a while and try again.', 'wedding-photo-uploader'), 'stop');
+        }
+
+        $settings = $this->get_settings();
+        if (!empty($settings['access_code_enabled']) && !isset($_POST[self::CODE_FIELD])) {
+            // The guest opened the form, or a cache stored it, before a code was required.
+            return new WP_Error('expired', __('This page has expired. Please reload it and try again.', 'wedding-photo-uploader'), 'stop');
+        }
+        $code     = isset($_POST[self::CODE_FIELD]) ? self::normalize_code(wp_unslash($_POST[self::CODE_FIELD])) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- normalize_code() sanitizes it.
+        $refused  = $this->check_access_code($code, $settings);
+        if ($refused) {
+            return new WP_Error('code', $refused, 'stop');
+        }
+
+        $uploader_name = isset($_POST['uploader_name']) ? sanitize_text_field(wp_unslash($_POST['uploader_name'])) : '';
+        $uploader_name = trim(mb_substr($uploader_name, 0, 100)); // Column width.
+        if ($uploader_name === '') {
+            return new WP_Error('no_name', __('Please provide your name.', 'wedding-photo-uploader'), 'stop');
+        }
+
+        $files = $this->get_submitted_files();
+        if (!$files) {
+            return new WP_Error('no_files', __('Please select at least one file to upload.', 'wedding-photo-uploader'));
+        }
+
+        // The front end sends one file per request, so this only bounds bulk requests.
+        $max_per_request = (int) apply_filters('wedding_photo_uploader_max_files_per_request', 25);
+        if (count($files) > $max_per_request) {
+            return new WP_Error('too_many', sprintf(
+                /* translators: %d: number of files */
+                __('Too many files in one request. Please upload at most %d at a time.', 'wedding-photo-uploader'),
+                $max_per_request
+            ));
+        }
+
+        $errors = new WP_Error();
+        $stored = 0;
+
+        foreach ($files as $file) {
+            $result = $this->store_file($file, $uploader_name, $settings);
+            if (is_wp_error($result)) {
+                $errors->add($result->get_error_code(), $result->get_error_message(), $result->get_error_data());
+                if ($result->get_error_data() === 'stop') {
+                    break;
+                }
+            } else {
+                $stored++;
+            }
+        }
+
+        if ($stored) {
+            // A mail failure must never fail the upload.
+            try {
+                $this->maybe_send_upload_notification($settings);
+            } catch (Throwable $e) {
+                unset($e);
+            }
+        }
+
+        return $errors->get_error_codes() ? $errors : $stored;
+    }
+
+    /**
+     * Turn PHP's $_FILES layout into one array per file.
+     *
+     * @return array[]
+     */
+    private function get_submitted_files() {
+        // phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput -- process_upload() checked the nonce; store_file() validates every field.
+        if (empty($_FILES['photo_upload']['name'])) {
+            return array();
+        }
+        $raw = $_FILES['photo_upload'];
+        // phpcs:enable
+
+        $files = array();
+        foreach (array_keys((array) $raw['name']) as $i) {
+            $file = array();
+            foreach (array('name', 'tmp_name', 'error', 'size') as $field) {
+                $values = (array) $raw[$field];
+                $file[$field] = $values[$i] ?? '';
+            }
+            if (!is_string($file['name']) || !is_string($file['tmp_name'])) {
+                continue; // Nested field names; not something the form sends.
+            }
+            $files[] = $file;
+        }
+        return $files;
+    }
+
+    /**
+     * Validate one file and save it as a private attachment awaiting review.
+     *
+     * @return true|WP_Error
+     */
+    private function store_file($file, $uploader_name, $settings) {
+        $name = sanitize_file_name($file['name']);
+
+        if ((int) $file['error'] !== UPLOAD_ERR_OK) {
+            return new WP_Error('upload', sprintf('%s: %s', $name, $this->get_upload_error_message((int) $file['error'])));
+        }
+
+        // Decide the type from the extension. The type sent by the browser is
+        // untrusted, and is often empty or non-standard for HEIC, AVI and MKV.
+        $extensions = $this->get_allowed_extensions($settings);
+        $allowed    = array_intersect_key(self::MIME_TYPES, array_flip($extensions));
+        $filetype   = wp_check_filetype($name, $allowed);
+        if (!$filetype['type']) {
+            return new WP_Error('type', sprintf(
+                /* translators: 1: file name, 2: list of file extensions */
+                __('%1$s: this file type is not accepted. Accepted formats: %2$s', 'wedding-photo-uploader'),
+                $name,
+                implode(', ', $extensions)
+            ));
+        }
+
+        $kind     = strpos($filetype['type'], 'video/') === 0 ? 'video' : 'photo';
+        $max_size = $this->get_max_file_size($settings, $kind);
+        if ((int) $file['size'] > $max_size) {
+            return new WP_Error('size', sprintf(
+                /* translators: 1: file name, 2: size such as "20 MB" */
+                __('%1$s: this file is too large. The limit is %2$s.', 'wedding-photo-uploader'),
+                $name,
+                size_format($max_size)
+            ));
+        }
+
+        // The content must be an allowed media type too, whatever the name says.
+        if (function_exists('finfo_open')) {
+            $finfo = finfo_open(FILEINFO_MIME_TYPE);
+            $real  = $finfo ? finfo_file($finfo, $file['tmp_name']) : '';
+            if ($real === 'video/x-msvideo') {
+                $real = 'video/avi'; // Two names for the same format.
+            }
+            // Cameras label the same kinds of video in many ways. WordPress checks them again below.
+            $is_video = $kind === 'video' && $real
+                && (strpos($real, 'video/') === 0 || ($real === 'application/octet-stream' && $this->is_quicktime($file['tmp_name'])));
+            if ($real && !$is_video && !in_array($real, $allowed, true)) {
+                return new WP_Error('content', sprintf(
+                    /* translators: %s: file name */
+                    __('%s: this file is damaged or is not a real photo or video.', 'wedding-photo-uploader'),
+                    $name
+                ));
+            }
+        }
+
+        $full = $this->check_quota($uploader_name, $settings);
+        if ($full) {
+            return new WP_Error('quota', $full, 'stop');
+        }
+
+        if (!function_exists('wp_handle_upload')) {
+            require_once ABSPATH . 'wp-admin/includes/file.php';
+        }
+        require_once ABSPATH . 'wp-admin/includes/image.php';
+        require_once ABSPATH . 'wp-admin/includes/media.php';
+
+        if (!file_exists(Wedding_Photo_Uploader_Media::get_private_dir() . '/index.php')) {
+            Wedding_Photo_Uploader_Media::protect_private_dir();
+        }
+
+        // Other plugins may act on new media, and fail.
+        $file['name'] = $name;
+        try {
+            $error = $this->save_file($file, $kind, $allowed, $uploader_name);
+        } catch (Throwable $e) {
+            $error = $this->get_save_error($name);
+        }
+        if ($error) {
+            $this->discard_unfinished();
+            return new WP_Error('save', $error);
+        }
+        $this->unfinished = null;
+        return true;
+    }
+
+    /**
+     * Save a valid file, create its thumbnails and add it to the moderation queue.
+     *
+     * @return string What to tell the guest if that failed, or ''.
+     */
+    private function save_file($file, $kind, $allowed, $uploader_name) {
+        global $wpdb;
+
+        $name = $file['name'];
+        add_filter('upload_dir', array('Wedding_Photo_Uploader_Media', 'filter_upload_dir'));
+        try {
+            $upload = wp_handle_upload($file, array(
+                'test_form'                => false,
+                'mimes'                    => $allowed,
+                'unique_filename_callback' => array($this, 'random_filename'),
+            ));
+        } finally {
+            remove_filter('upload_dir', array('Wedding_Photo_Uploader_Media', 'filter_upload_dir'));
+        }
+        if (isset($upload['error'])) {
+            return sprintf('%s: %s', $name, $upload['error']);
+        }
+
+        // Clean photos before WordPress copies their camera data to every thumbnail.
+        // HEIC is cleaned below, once WordPress has converted it.
+        $is_heic = Wedding_Photo_Uploader_Media::is_heic($upload['file']);
+        if ($kind === 'photo' && !$is_heic && !Wedding_Photo_Uploader_Media::clean_photo($upload['file'])) {
+            return $this->get_photo_error($name);
+        }
+
+        $attach_id = wp_insert_attachment(array(
+            'post_mime_type' => $upload['type'],
+            'post_title'     => preg_replace('/\.[^.]+$/', '', $name),
+            'post_content'   => '',
+            'post_status'    => 'private', // Made public when an admin approves it.
+            'meta_input'     => $kind === 'photo' && !$is_heic ? array(Wedding_Photo_Uploader_Media::CLEANED => 1) : array(),
+        ), $upload['file'], 0, true);
+        if (is_wp_error($attach_id)) {
+            return $this->get_save_error($name);
+        }
+
+        add_filter('wp_read_video_metadata', array($this, 'drop_cover'));
+        try {
+            $metadata = wp_generate_attachment_metadata($attach_id, $upload['file']);
+        } finally {
+            remove_filter('wp_read_video_metadata', array($this, 'drop_cover'));
+        }
+        wp_update_attachment_metadata($attach_id, $metadata);
+
+        if ($kind === 'photo' && (empty($metadata['width'])
+            || !wp_attachment_is_image($attach_id)
+            || !Wedding_Photo_Uploader_Media::clean_attachment($attach_id))) {
+            return $this->get_photo_error($name);
+        }
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- The plugin's own table.
+        $saved = $wpdb->insert(
+            $wpdb->prefix . 'wedding_photos',
+            array(
+                'image_id'      => $attach_id,
+                'uploader_name' => $uploader_name,
+                'filename'      => mb_substr($name, 0, 255),
+                'file_type'     => $kind,
+                'status'        => 'pending',
+                'date_uploaded' => current_time('mysql'),
+            ),
+            array('%d', '%s', '%s', '%s', '%s', '%s')
+        );
+        if (!$saved) {
+            return $this->get_save_error($name);
+        }
+
+        // Last, so that if the server is stopped halfway, the upload is left in the Media
+        // Library, where the owner can find and delete it.
+        update_post_meta($attach_id, Wedding_Photo_Uploader_Media::UNAPPROVED, 1);
+        return '';
+    }
+
+    /**
+     * Note the attachment made for the upload being saved.
+     */
+    public function note_attachment($attachment_id) {
+        if ($this->unfinished && !$this->unfinished['id'] && $this->is_unfinished($attachment_id)) {
+            $this->unfinished['id'] = $attachment_id;
+        }
+    }
+
+    /**
+     * Whether an attachment is the upload being saved, and not other media that a
+     * plugin added meanwhile, or media with the same ID on another site of a network.
+     */
+    private function is_unfinished($attachment_id) {
+        $file = (string) get_attached_file($attachment_id, true);
+        return get_current_blog_id() === $this->unfinished['site']
+            && strpos(wp_basename($file), pathinfo($this->unfinished['path'], PATHINFO_FILENAME)) === 0;
+    }
+
+    /**
+     * Remove what is left of an upload that failed. Also runs when PHP stops, for
+     * example because a photo needs more memory than the server allows.
+     */
+    public function discard_unfinished() {
+        if (!$this->unfinished) {
+            return;
+        }
+        // A plugin that failed while it copied the upload to another site is still there.
+        while (is_multisite() && ms_is_switched() && get_current_blog_id() !== $this->unfinished['site']) {
+            restore_current_blog();
+        }
+
+        $path   = $this->unfinished['path'];
+        $id     = $this->unfinished['id'];
+        $delete = $id && $this->is_unfinished($id);
+        $this->unfinished = null;
+        if ($delete) {
+            Wedding_Photo_Uploader_Media::delete($id);
+        }
+        // Every file made from the upload starts with its random name.
+        $names = is_dir(dirname($path)) ? scandir(dirname($path)) : array();
+        foreach ($names as $name) {
+            if (strpos($name, pathinfo($path, PATHINFO_FILENAME)) === 0) {
+                wp_delete_file(dirname($path) . '/' . $name);
+            }
+        }
+    }
+
+    /**
+     * Recognise MP4 and MOV files that PHP cannot name, by the label of their first part.
+     */
+    private function is_quicktime($path) {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- The first bytes of a local file.
+        $start = (string) file_get_contents($path, false, null, 4, 4);
+        return in_array($start, array('ftyp', 'free', 'skip', 'wide', 'mdat', 'moov'), true);
+    }
+
+    /**
+     * Ignore a video's cover picture. WordPress would save it as a separate, public
+     * attachment, which nobody has approved.
+     */
+    public function drop_cover($metadata) {
+        if (is_array($metadata)) {
+            unset($metadata['image']);
+        }
+        return $metadata;
+    }
+
+    /**
+     * Name stored files unpredictably, so that the address of an unapproved
+     * upload cannot be guessed.
+     */
+    public function random_filename($dir, $name, $ext) {
+        do {
+            $filename = Wedding_Photo_Uploader_Media::get_random_name() . strtolower($ext);
+        } while (file_exists($dir . '/' . $filename));
+
+        $this->unfinished = array('path' => $dir . '/' . $filename, 'site' => get_current_blog_id(), 'id' => 0);
+        return $filename;
+    }
+
+    /**
+     * Count this request against the limits for the visitor's connection.
+     *
+     * The form sends one file per request, and all guests at a venue may share one
+     * connection, so the defaults are generous. Tune them with the
+     * 'wedding_photo_uploader_upload_rate_limit' (per minute), '..._upload_rate_limit_hourly'
+     * and '..._upload_rate_limit_daily' filters; 0 turns a limit off.
+     *
+     * @return bool Whether the request may continue.
+     */
+    private function check_rate_limit() {
+        $limits = array(
+            array((int) apply_filters('wedding_photo_uploader_upload_rate_limit', 200), MINUTE_IN_SECONDS),
+            array((int) apply_filters('wedding_photo_uploader_upload_rate_limit_hourly', 3000), HOUR_IN_SECONDS),
+            array((int) apply_filters('wedding_photo_uploader_upload_rate_limit_daily', 10000), DAY_IN_SECONDS),
+        );
+        foreach ($limits as $limit) {
+            if ($limit[0] > 0 && !$this->count_event('upload', $limit[0], $limit[1])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Count something the visitor's connection did, unless it has reached the limit.
+     *
+     * @return bool Whether it is still within the limit.
+     */
+    private function count_event($event, $limit, $period, $add = true) {
+        // Proxy headers are spoofable, so only the connecting address counts.
+        $ip = isset($_SERVER['REMOTE_ADDR']) ? sanitize_text_field(wp_unslash($_SERVER['REMOTE_ADDR'])) : '';
+        if (!filter_var($ip, FILTER_VALIDATE_IP)) {
+            return true;
+        }
+
+        // Bucket by time so the count resets even while requests keep arriving.
+        $key   = 'wedding_photo_uploader_' . $event . '_' . $period . '_' . wp_hash($ip . '|' . (int) floor(time() / $period));
+        $count = (int) get_transient($key);
+        if ($count >= $limit) {
+            return false;
+        }
+        if ($add) {
+            set_transient($key, $count + 1, $period - time() % $period);
+        }
+        return true;
+    }
+
+    /**
+     * Tidy an access code, so that what the owner set and what a guest types compare equal.
+     */
+    public static function normalize_code($code) {
+        return is_string($code) ? sanitize_text_field($code) : '';
+    }
+
+    /**
+     * Check the event access code, if the site owner requires one.
+     *
+     * @return string What to tell the guest, or '' if the upload may continue.
+     */
+    private function check_access_code($code, $settings) {
+        if (empty($settings['access_code_enabled'])) {
+            return '';
+        }
+        if (empty($settings['access_code_hash'])) {
+            return __('Uploads are closed because no event access code has been set. Please contact the site owner.', 'wedding-photo-uploader');
+        }
+        if ($code === '') {
+            return __('Please enter the event access code.', 'wedding-photo-uploader');
+        }
+
+        // Bound guessing, without locking out a venue where a few guests mistype.
+        $attempts = array('code', 50, 10 * MINUTE_IN_SECONDS);
+        if (!$this->count_event($attempts[0], $attempts[1], $attempts[2], false)) {
+            return __('Too many wrong access codes were entered. Please wait ten minutes and try again.', 'wedding-photo-uploader');
+        }
+        if (!wp_check_password($code, $settings['access_code_hash'])) {
+            $this->count_event($attempts[0], $attempts[1], $attempts[2]);
+            return __('That event access code is not correct.', 'wedding-photo-uploader');
+        }
+        return '';
+    }
+
+    /**
+     * Check the limits on stored files: per uploader name, and for the whole site.
+     *
+     * @return string What to tell the guest, or '' if there is room.
+     */
+    private function check_quota($uploader_name, $settings) {
+        global $wpdb;
+
+        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table; the counts must be current.
+        $by_name = (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM {$wpdb->prefix}wedding_photos WHERE uploader_name = %s",
+            $uploader_name
+        ));
+        if ($by_name >= $this->get_max_files($settings)) {
+            return __('The upload limit for this name has been reached. Please contact the site owner.', 'wedding-photo-uploader');
+        }
+
+        $site_limit = absint($settings['global_max_uploads'] ?? 0);
+        if ($site_limit && (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}wedding_photos") >= $site_limit) {
+            return __('This site has reached its upload limit. Please contact the site owner.', 'wedding-photo-uploader');
+        }
+        // phpcs:enable
+        return '';
+    }
+
+    /**
+     * Email the site owner that media is awaiting review.
+     *
+     * At most one email per 15 minutes by default, so a guest uploading many
+     * files, or abuse of the endpoint, cannot flood the inbox. Return an empty
+     * 'wedding_photo_uploader_notification_recipient' to turn it off.
+     */
+    private function maybe_send_upload_notification($settings) {
+        $to = !empty($settings['notification_email']) ? sanitize_email($settings['notification_email']) : get_option('admin_email');
+        $to = apply_filters('wedding_photo_uploader_notification_recipient', $to);
+        if (empty($to) || !is_email($to)) {
+            return;
+        }
+
+        $window = (int) apply_filters('wedding_photo_uploader_notification_throttle', 15 * MINUTE_IN_SECONDS);
+        if ($window > 0) {
+            if (get_transient('wedding_photo_uploader_notified')) {
+                return;
+            }
+            set_transient('wedding_photo_uploader_notified', 1, $window);
+        }
+
+        global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table; the count must be current.
+        $pending = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}wedding_photos WHERE status = 'pending'");
+
+        /* translators: %s: site name */
+        $subject = sprintf(__('[%s] New wedding media awaiting review', 'wedding-photo-uploader'), wp_specialchars_decode(get_bloginfo('name'), ENT_QUOTES));
+        $message = sprintf(
+            /* translators: 1: number of items awaiting review, 2: admin moderation URL */
+            __("New wedding media has been uploaded and is waiting for your approval.\n\nItems currently awaiting review: %1\$d\n\nReview them here:\n%2\$s", 'wedding-photo-uploader'),
+            $pending,
+            admin_url('admin.php?page=wedding-photo-uploader')
+        );
+
+        wp_mail(
+            $to,
+            apply_filters('wedding_photo_uploader_notification_subject', $subject),
+            apply_filters('wedding_photo_uploader_notification_message', $message, $pending)
+        );
+    }
+
+    private function get_photo_error($name) {
+        return sprintf(
+            /* translators: %s: file name */
+            __('%s: this photo could not be processed. Please try saving it as a JPEG.', 'wedding-photo-uploader'),
+            $name
+        );
+    }
+
+    private function get_save_error($name) {
+        return sprintf(
+            /* translators: %s: file name */
+            __('%s: the file could not be saved. Please try again.', 'wedding-photo-uploader'),
+            $name
+        );
+    }
+
+    private function get_upload_error_message($error_code) {
+        switch ($error_code) {
+            case UPLOAD_ERR_INI_SIZE:
+            case UPLOAD_ERR_FORM_SIZE:
+                return __('this file is larger than the server accepts.', 'wedding-photo-uploader');
+            case UPLOAD_ERR_PARTIAL:
+                return __('the upload was interrupted. Please try again.', 'wedding-photo-uploader');
+            case UPLOAD_ERR_NO_FILE:
+                return __('no file was received.', 'wedding-photo-uploader');
+            default:
+                return __('the server could not store this file. Please contact the site owner.', 'wedding-photo-uploader');
+        }
+    }
+
+    private function get_settings() {
+        $settings = get_option('wedding_photo_uploader_settings', array());
+        return is_array($settings) ? $settings : array();
+    }
+
+    private function get_max_files($settings) {
+        return max(1, absint($settings['max_files'] ?? 200));
+    }
+
+    /**
+     * Largest accepted file in bytes: the setting, or the server's own limit if lower.
+     */
+    private function get_max_file_size($settings, $kind) {
+        $megabytes = $kind === 'video' ? ($settings['video_max_size'] ?? 500) : ($settings['max_file_size'] ?? 200);
+        return (int) min(max(1, absint($megabytes)) * MB_IN_BYTES, wp_max_upload_size());
+    }
+
+    /**
+     * Extensions guests may upload. HEIC and HEIF are only offered when WordPress
+     * can convert them to JPEG, because most browsers cannot display them. When they
+     * are not offered, iPhones convert photos to JPEG themselves.
+     */
+    private function get_allowed_extensions($settings) {
+        $extensions = !empty($settings['allowed_types']) && is_array($settings['allowed_types'])
+            ? $settings['allowed_types']
+            : array('jpg', 'jpeg', 'png');
+        $extensions = array_values(array_intersect($extensions, array_keys(self::MIME_TYPES)));
+
+        return Wedding_Photo_Uploader_Media::can_convert_heic() ? $extensions : array_values(array_diff($extensions, array('heic', 'heif')));
+    }
+
+    /**
+     * Add 'px' to a bare number and leave values that carry a unit untouched.
+     */
+    private function add_css_unit($value) {
+        $value = trim((string) $value);
+        return is_numeric($value) ? $value . 'px' : $value;
+    }
+
+    /**
+     * Build the file input's accept attribute. Extensions are listed as well as
+     * types because some systems have no type registered for HEIC or MKV.
+     */
+    private function get_accept_attribute($extensions) {
+        $accept = array();
+        foreach ($extensions as $ext) {
+            $accept[] = self::MIME_TYPES[$ext];
+            $accept[] = '.' . $ext;
+        }
+        return implode(',', array_unique($accept));
+    }
 }

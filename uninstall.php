@@ -1,56 +1,44 @@
 <?php
 /**
- * Fired when the plugin is uninstalled.
+ * Fired when the plugin is deleted from the Plugins screen.
  *
- * Removes plugin options, transients, and the custom table on every site.
- * Uploaded media files and Media Library attachments are left in place.
+ * Removes the plugin's settings and its database table, on every site of a network.
+ * Uploaded photos and videos are deliberately kept in the Media Library. Items that
+ * were never approved stay private, in wp-content/uploads/wedding-photos/.
+ *
+ * @package Wedding_Photo_Uploader
  */
 
-if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
-	exit;
+if (!defined('WP_UNINSTALL_PLUGIN')) {
+    exit;
 }
 
-/**
- * Delete this plugin's options, transients, and database table for the current site.
- */
-function wpu_uninstall_site_data() {
-	global $wpdb;
+function wedding_photo_uploader_uninstall_site() {
+    global $wpdb;
 
-	delete_option( 'wpu_version' );
-	delete_option( 'wpu_settings' );
-	delete_transient( 'wpu_upgrade_backoff' );
+    delete_option('wedding_photo_uploader_version');
+    delete_option('wedding_photo_uploader_settings');
+    delete_transient('wedding_photo_uploader_notified');
+    delete_transient('wedding_photo_uploader_upgrade_failed');
+    delete_option('wedding_photo_uploader_upgrading.lock');
+    delete_post_meta_by_key('_wedding_photo_uploader_unapproved');
+    delete_post_meta_by_key('_wedding_photo_uploader_cleaned');
+    delete_post_meta_by_key('_wedding_photo_uploader_move');
 
-	// Rate-limit, schema, and notification transients (dynamic suffixes).
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-	$wpdb->query(
-		"DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_wpu_u_rl_%' OR option_name LIKE '_transient_timeout_wpu_u_rl_%'"
-	);
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-	$wpdb->query(
-		"DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_wpu_schema_ok_%' OR option_name LIKE '_transient_timeout_wpu_schema_ok_%'"
-	);
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-	$wpdb->query(
-		"DELETE FROM {$wpdb->options} WHERE option_name = '_transient_wpu_upload_notified' OR option_name = '_transient_timeout_wpu_upload_notified'"
-	);
+    // Names used before 1.4.0.
+    delete_option('wpu_version');
+    delete_option('wpu_settings');
 
-	$table_name = $wpdb->prefix . 'wedding_photos';
-	// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- table name is the trusted prefix plus a fixed suffix.
-	$wpdb->query( "DROP TABLE IF EXISTS {$table_name}" );
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Removing the plugin's own table on uninstall.
+    $wpdb->query("DROP TABLE IF EXISTS {$wpdb->prefix}wedding_photos");
 }
 
-if ( is_multisite() ) {
-	$site_ids = get_sites(
-		array(
-			'fields' => 'ids',
-			'number' => 0,
-		)
-	);
-	foreach ( $site_ids as $site_id ) {
-		switch_to_blog( (int) $site_id );
-		wpu_uninstall_site_data();
-		restore_current_blog();
-	}
+if (is_multisite()) {
+    foreach (get_sites(array('fields' => 'ids', 'number' => 0)) as $wedding_photo_uploader_site) {
+        switch_to_blog($wedding_photo_uploader_site);
+        wedding_photo_uploader_uninstall_site();
+        restore_current_blog();
+    }
 } else {
-	wpu_uninstall_site_data();
+    wedding_photo_uploader_uninstall_site();
 }
