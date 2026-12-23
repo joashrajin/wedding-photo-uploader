@@ -1,49 +1,69 @@
 # Wedding Photo Uploader - Changelog
 
-## Version 1.3.0 (Current)
-**Release Date:** 2026-12-01
-**Security hardening (moderation privacy, upload abuse, EXIF, MIME handling)**
+## Version 1.4.0 (Current)
+**Release Date:** 2026-12-23
+**Privacy, abuse limits, bug fixes and WordPress.org review readiness**
 
-Addresses findings from a focused security review of the guest upload and
-moderation flow.
+There was no public 1.3.0. Two versions of it were in development; this release
+combines them.
 
-### 🔐 H1 – Pending uploads are no longer world-readable
-- Guest uploads are stored under `uploads/wedding-photos/` with Apache **deny-all**
-  rules (plus nginx guidance in `.htaccess` comments).
-- Pending attachments use `private` status, `_wpu_guest_upload` meta, and are
-  excluded from the REST Media API and Media Library queries until approved.
-- **Approve** moves media into the normal public upload tree for gallery URLs;
-  **reject/delete** call `wp_delete_attachment( $id, true )` (table row removed via
-  `wp_delete_attachment` hook).
-- Admins preview pending items through a capability-checked `wpu_preview_media`
-  AJAX proxy.
+### Security and privacy
+- Pending and rejected uploads are now private attachments with random file names in
+  `uploads/wedding-photos/`, which Apache is told not to serve (see the readme for a rule
+  for Nginx). Before, they were public attachments: the REST API (`/wp-json/wp/v2/media`)
+  listed their addresses to anyone. Moderators see them through a permission-checked preview.
+- Approving moves the files to the normal uploads directory. Rejecting moves them back under
+  a new name, so an address somebody saved stops working. Rejected items can still be approved.
+- Unapproved uploads no longer appear in the Media Library or the media picker.
+- Existing uploads are moved and hidden in the same way on upgrade.
+- Location and other camera data is removed from photos on upload, without saving the picture
+  again, so quality, colour profile, animation and orientation are kept. The original of a
+  converted HEIC photo is deleted. Photos uploaded earlier are cleaned when they are approved.
+  **Videos keep their data. So do photos that were approved before this release.**
+- WordPress no longer saves a video's embedded cover picture as a separate public image, which
+  skipped moderation. Covers of unapproved videos are hidden on upgrade.
+- Turning off "Show Uploader Info" now also keeps guests' names out of image descriptions.
+- The endpoint now decides the file type from an allowlist of extensions and the file's
+  content, never from the type the browser claims.
+- Suggested text for the site's privacy policy.
 
-### 🛡️ M1 – Upload abuse mitigations
-- Default rate limit lowered to **30/min** per IP with optional hourly/daily caps
-  (`wpu_upload_rate_limit_hourly`, `wpu_upload_rate_limit_daily` filters).
-- Quotas count **per request batch**, per uploader name, per hashed IP (`uploader_ip`
-  column stores `wp_hash()` of the address), and optional **global upload cap**.
-- Optional **event access code** (stored as hash), **honeypot** field, and saner
-  admin size ceilings (photos ≤100 MB, videos ≤500 MB).
+### New
+- Optional event access code, stored as a hash. Wrong guesses are limited.
+- Optional limit on the number of files from all guests together.
+- Limits per connection and hour (3,000) and day (10,000), besides the one per minute (200).
+  They are generous because guests at a venue often share one connection. Filters:
+  `wedding_photo_uploader_rate_limit`, `..._rate_limit_hourly`, `..._rate_limit_daily`.
+- A hidden form field that catches automated spam.
+- GIF and WebP photos.
+- Gallery block settings for media type, sort order and filter buttons.
 
-### 📷 M2 – EXIF / GPS stripping
-- Images are re-saved after upload (`Imagick::stripImage` when available, else
-  `wp_get_image_editor`) before the attachment is finalized.
+### Fixed
+- Bulk "Delete" removed only the list entry. The file, its thumbnails and the Media
+  Library entry stayed online. They are now deleted. Items deleted with an older version
+  may still be in the Media Library, so check there.
+- Guests were told a file failed, but not why.
+- The form advertised limits above what the server accepts, and refused videos over
+  200 MB whatever the setting.
+- "Clear Selection" could not be clicked, and custom button text was lost after an upload.
+- Lightbox captions never appeared.
+- Gallery columns, colours, font size, corner radius, alignment and spacing had no effect
+  on the front end.
+- The uploader block was missing from the editor before WordPress 6.6.
+- A global `input[type="file"]` rule hid file fields belonging to other plugins, and the
+  scripts and styles loaded on every page. They now load only with the blocks.
+- HEIC, AVI and MKV files were refused when the browser sent an empty or unusual type.
+- HEIC is only offered when the server can convert it. Otherwise it was accepted but
+  could never be shown.
+- The site-wide `upload_size_limit`, `upload_mimes` and `wp_check_filetype_and_ext`
+  filters are gone: they changed uploads outside this plugin.
+- Uninstalling no longer edits the list of active plugins, and cleans up every site of a network.
 
-### 📎 M3 – MIME verification
-- Removed the site-wide `wp_check_filetype_and_ext` override; uploads pass plugin
-  `mimes` into `wp_handle_upload`, and `post_mime_type` / photo-vs-video come from
-  server-verified types (`gif` / `webp` included).
-
-### 📝 Upgrade notes
-- **Existing pending uploads created before 1.3.0** may still be reachable at their
-  old public URLs. Re-upload, reject/delete them, or run a one-time migration to
-  mark attachments private and move files into `wedding-photos/` if you require
-  retroactive privacy.
-- Migrations and `wedding-photos/.htaccess` refresh run on `plugins_loaded` when the
-  stored `wpu_version` differs — no manual reactivation required.
-- **Nginx:** deny direct access, e.g.
-  `location ^~ /wp-content/uploads/wedding-photos/ { deny all; return 404; }`
+### Changed
+- All PHP names, options and filters use the prefix `wedding_photo_uploader_` instead of
+  `wpu_` (WordPress.org requires more than three letters). Settings are migrated.
+  **Custom code using the `wpu_*` filters must be updated:** `wpu_upload_rate_limit` is
+  now `wedding_photo_uploader_rate_limit`; for the others, replace the prefix.
+- SimpleLightbox updated from 2.14.2 to 2.14.3.
 
 ---
 

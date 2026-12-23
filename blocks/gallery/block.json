@@ -2,14 +2,17 @@
   "$schema": "https://schemas.wp.org/trunk/block.json",
   "apiVersion": 3,
   "name": "wedding-photo-uploader/gallery",
-  "version": "1.0.0",
+  "version": "1.4.0",
   "title": "Wedding Media Gallery",
   "category": "media",
   "icon": "format-gallery",
   "description": "Display approved wedding photos and videos in a beautiful gallery layout",
   "supports": {
     "html": false,
-    "align": ["wide", "full"],
+    "align": [
+      "wide",
+      "full"
+    ],
     "spacing": {
       "margin": true,
       "padding": true
@@ -33,33 +36,45 @@
       "default": true
     },
     "backgroundColor": {
-      "type": "string",
-      "default": "#ffffff"
+      "type": "string"
     },
     "textColor": {
-      "type": "string",
-      "default": "#333333"
+      "type": "string"
     },
     "fontSize": {
-      "type": "number",
-      "default": 16
+      "type": "number"
     },
     "borderRadius": {
-      "type": "number",
-      "default": 8
+      "type": "number"
     },
-    "padding": {
-      "type": "object",
-      "default": {
-        "top": 20,
-        "right": 20,
-        "bottom": 20,
-        "left": 20
-      }
+    "filterType": {
+      "type": "string",
+      "enum": [
+        "both",
+        "photo",
+        "video"
+      ],
+      "default": "both"
+    },
+    "sortBy": {
+      "type": "string",
+      "enum": [
+        "date_desc",
+        "date_asc",
+        "name_asc",
+        "name_desc",
+        "filename_asc",
+        "filename_desc"
+      ],
+      "default": "date_desc"
+    },
+    "showFilters": {
+      "type": "boolean",
+      "default": true
     }
   },
   "textdomain": "wedding-photo-uploader",
   "editorScript": "file:./build/index.js",
   "editorStyle": "file:./build/index.css",
   "style": "file:./build/style-index.css"
-} 
+}

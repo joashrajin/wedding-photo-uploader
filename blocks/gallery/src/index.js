@@ -1,12 +1,17 @@
+/** @jsxRuntime classic */
+/** @jsx createElement */
+/** @jsxFrag Fragment */
+// The classic JSX runtime keeps the blocks working before WordPress 6.6, which
+// does not have the "react-jsx-runtime" script the automatic runtime needs.
+import { createElement, Fragment } from '@wordpress/element';
 import { registerBlockType } from '@wordpress/blocks';
 import { __ } from '@wordpress/i18n';
-import { useBlockProps, InspectorControls } from '@wordpress/block-editor';
+import { useBlockProps, InspectorControls, PanelColorSettings } from '@wordpress/block-editor';
 import { 
     PanelBody, 
     RangeControl, 
     ToggleControl, 
-    SelectControl,
-    ColorPicker
+    SelectControl
 } from '@wordpress/components';
 import './style.scss';
 import './editor.scss';
@@ -19,6 +24,9 @@ registerBlockType('wedding-photo-uploader/gallery', {
             gutter, 
             imageSize, 
             showUploaderInfo,
+            filterType,
+            sortBy,
+            showFilters,
             backgroundColor,
             textColor,
             fontSize,
@@ -26,7 +34,7 @@ registerBlockType('wedding-photo-uploader/gallery', {
         } = attributes;
 
         // Get image sizes from localized data
-        const imageSizes = window.wpuGalleryData?.imageSizes || {
+        const imageSizes = window.weddingPhotoUploaderGallery?.imageSizes || {
             thumbnail: 'Thumbnail',
             medium: 'Medium',
             large: 'Large',
@@ -62,36 +70,61 @@ registerBlockType('wedding-photo-uploader/gallery', {
                             options={imageSizeOptions}
                             onChange={(value) => setAttributes({ imageSize: value })}
                         />
+                        <SelectControl
+                            label={__('Media to Show', 'wedding-photo-uploader')}
+                            value={filterType}
+                            options={[
+                                { value: 'both', label: __('Photos and videos', 'wedding-photo-uploader') },
+                                { value: 'photo', label: __('Photos only', 'wedding-photo-uploader') },
+                                { value: 'video', label: __('Videos only', 'wedding-photo-uploader') }
+                            ]}
+                            onChange={(value) => setAttributes({ filterType: value })}
+                        />
+                        <SelectControl
+                            label={__('Sort By', 'wedding-photo-uploader')}
+                            value={sortBy}
+                            options={[
+                                { value: 'date_desc', label: __('Newest first', 'wedding-photo-uploader') },
+                                { value: 'date_asc', label: __('Oldest first', 'wedding-photo-uploader') },
+                                { value: 'name_asc', label: __('Uploader name (A–Z)', 'wedding-photo-uploader') },
+                                { value: 'name_desc', label: __('Uploader name (Z–A)', 'wedding-photo-uploader') },
+                                { value: 'filename_asc', label: __('File name (A–Z)', 'wedding-photo-uploader') },
+                                { value: 'filename_desc', label: __('File name (Z–A)', 'wedding-photo-uploader') }
+                            ]}
+                            onChange={(value) => setAttributes({ sortBy: value })}
+                        />
+                        <ToggleControl
+                            label={__('Show Filter Buttons', 'wedding-photo-uploader')}
+                            checked={showFilters}
+                            onChange={(value) => setAttributes({ showFilters: value })}
+                        />
                         <ToggleControl
                             label={__('Show Uploader Info', 'wedding-photo-uploader')}
                             checked={showUploaderInfo}
                             onChange={(value) => setAttributes({ showUploaderInfo: value })}
                         />
                     </PanelBody>
+                    <PanelColorSettings
+                        title={__('Colors', 'wedding-photo-uploader')}
+                        colorSettings={[
+                            {
+                                value: backgroundColor,
+                                onChange: (value) => setAttributes({ backgroundColor: value }),
+                                label: __('Background', 'wedding-photo-uploader')
+                            },
+                            {
+                                value: textColor,
+                                onChange: (value) => setAttributes({ textColor: value }),
+                                label: __('Caption text', 'wedding-photo-uploader')
+                            }
+                        ]}
+                    />
                     <PanelBody title={__('Style Settings', 'wedding-photo-uploader')}>
-                        <div className="components-base-control">
-                            <label className="components-base-control__label">
-                                {__('Background Color', 'wedding-photo-uploader')}
-                            </label>
-                            <ColorPicker
-                                color={backgroundColor}
-                                onChangeComplete={(value) => setAttributes({ backgroundColor: value.hex })}
-                                disableAlpha
-                            />
-                        </div>
-                        <div className="components-base-control">
-                            <label className="components-base-control__label">
-                                {__('Text Color', 'wedding-photo-uploader')}
-                            </label>
-                            <ColorPicker
-                                color={textColor}
-                                onChangeComplete={(value) => setAttributes({ textColor: value.hex })}
-                                disableAlpha
-                            />
-                        </div>
                         <RangeControl
-                            label={__('Font Size (px)', 'wedding-photo-uploader')}
+                            label={__('Caption Font Size (px)', 'wedding-photo-uploader')}
                             value={fontSize}
+                            initialPosition={13}
+                            allowReset
                             onChange={(value) => setAttributes({ fontSize: value })}
                             min={12}
                             max={24}
@@ -99,6 +132,8 @@ registerBlockType('wedding-photo-uploader/gallery', {
                         <RangeControl
                             label={__('Border Radius (px)', 'wedding-photo-uploader')}
                             value={borderRadius}
+                            initialPosition={10}
+                            allowReset
                             onChange={(value) => setAttributes({ borderRadius: value })}
                             min={0}
                             max={20}
@@ -113,16 +148,16 @@ registerBlockType('wedding-photo-uploader/gallery', {
                             '--gutter': `${gutter}px`,
                             '--background-color': backgroundColor,
                             '--text-color': textColor,
-                            '--font-size': `${fontSize}px`,
-                            '--border-radius': `${borderRadius}px`
+                            '--font-size': fontSize ? `${fontSize}px` : undefined,
+                            '--border-radius': borderRadius !== undefined ? `${borderRadius}px` : undefined
                         }}>
                             {[...Array(columns * 2)].map((_, index) => (
                                 <div key={index} className="gallery-item placeholder">
                                     <div className="gallery-image"></div>
                                     {showUploaderInfo && (
                                         <div className="photo-meta">
-                                            <div className="uploader-name">John Doe</div>
-                                            <div className="upload-date">January 1, 2024</div>
+                                            <div className="uploader-name">{__('Guest name', 'wedding-photo-uploader')}</div>
+                                            <div className="upload-date">{__('Upload date', 'wedding-photo-uploader')}</div>
                                         </div>
                                     )}
                                 </div>
@@ -139,4 +174,4 @@ registerBlockType('wedding-photo-uploader/gallery', {
     
     // This block is rendered server-side
     save: () => null
-}); 
+});

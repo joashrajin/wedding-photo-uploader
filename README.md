@@ -3,7 +3,7 @@
 A WordPress plugin that lets wedding guests upload their own photos and videos,
 which the host moderates before they appear in a filterable, responsive gallery.
 
-- **Version:** 1.3.0
+- **Version:** 1.4.0
 - **Requires WordPress:** 5.8 or higher
 - **Requires PHP:** 7.4 or higher
 - **License:** [GPL-2.0-or-later](LICENSE)
@@ -12,9 +12,11 @@ which the host moderates before they appear in a filterable, responsive gallery.
 ## Features
 
 - Photo **and** video uploads (with separate size limits per type)
-- HEIF/HEIC support
+- HEIC/HEIF photos, converted to JPEG (WordPress 6.7+ on a server with HEIC support)
 - Real-time upload progress tracking
 - Admin moderation queue for both photos and videos (approve / reject)
+- Location and other camera data removed from photos (not from videos)
+- Optional event access code, and limits on the number of uploads
 - Gallery display with filtering (photos / videos / both) and sorting (date / name / filename)
 - Lightbox display for photos
 - Email notification to the site admin when new media is uploaded for review
@@ -31,9 +33,10 @@ The plugin registers two Gutenberg blocks (no shortcodes):
 
 ## Server configuration
 
-Pending guest uploads are stored under `wp-content/uploads/wedding-photos/`.
-Apache receives a deny-all `.htaccess` on plugin activation. **Nginx** does not
-read `.htaccess`; add something like:
+Uploads that are not approved are stored in `wp-content/uploads/wedding-photos/` under
+random names, and are moved to the normal uploads directory when approved. On Apache the
+plugin blocks web access to that directory with a `.htaccess` file. **Nginx** does not read
+those, so add this (adjust the path if your site uses a custom uploads directory):
 
 ```nginx
 location ^~ /wp-content/uploads/wedding-photos/ {
@@ -41,16 +44,6 @@ location ^~ /wp-content/uploads/wedding-photos/ {
     return 404;
 }
 ```
-
-Adjust the path if your site uses a custom uploads URL/constant.
-
-### GPS / EXIF metadata
-
-On upload, the plugin attempts to strip image metadata (including GPS) by
-re-saving JPEG, PNG, GIF, and WebP. **HEIC/HEIF** is stripped when Imagick
-supports the format; without Imagick (or if Imagick cannot read HEIC/HEIF),
-metadata may remain. **Video** files are stored as uploaded — location and other
-embedded metadata are not removed.
 
 ## Installation
 
@@ -73,7 +66,7 @@ matches `wedding-photo-uploader.php`.
 ```
 wedding-photo-uploader.php   Plugin bootstrap (header, constants, hooks)
 uninstall.php                Cleanup on uninstall
-includes/                    PHP classes (uploader, gallery, admin, activator, …)
+includes/                    PHP classes (upload form, gallery, admin, activator)
 assets/                      Front-end & admin CSS/JS
 blocks/                      Gutenberg blocks (uploader + gallery): src/ and built build/
 create-zip.sh                Builds the distributable plugin zip

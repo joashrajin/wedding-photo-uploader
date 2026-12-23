@@ -1,10 +1,10 @@
 === Wedding Photo Uploader ===
 Contributors: joashrajin
 Tags: wedding, photo, upload, gallery, video
-Requires at least: 6.3
-Tested up to: 7.1
+Requires at least: 5.8
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.3.0
+Stable tag: 1.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -20,9 +20,11 @@ be filtered and sorted.
 Features:
 
 * Photo **and** video uploads, with separate size limits per type
-* HEIF/HEIC support
+* HEIC/HEIF photos are accepted and converted to JPEG (needs WordPress 6.7+ and a server with HEIC support)
 * Real-time upload progress tracking
 * Admin moderation queue for photos and videos (approve / reject)
+* Location and other camera data is removed from photos
+* Optional event access code, and limits on the number of uploads
 * Gallery with filtering (photos / videos / both) and sorting (date / name / filename)
 * Lightbox display for photos
 * Email notification to the site admin when new media is uploaded for review
@@ -32,6 +34,27 @@ The plugin provides two blocks (no shortcodes are required):
 
 * **Uploader** (`wedding-photo-uploader/photo-form`) — the guest-facing upload form
 * **Gallery** (`wedding-photo-uploader/gallery`) — displays approved media with filtering and sorting
+
+= Privacy =
+
+Guests are asked for a name, which is stored with each upload and shown in the
+gallery unless you turn off "Show Uploader Info". The original file name is stored
+as the title of the item in your Media Library.
+
+Location and other camera data is removed from photos when they are uploaded.
+**Videos keep theirs**, which can include where they were filmed.
+
+To limit abuse, uploads are counted per internet connection. The IP address is stored
+only as a one-way hash, for up to 24 hours. The plugin does not contact any outside
+service. It suggests text for your privacy policy under **Settings → Privacy**.
+
+= Source code =
+
+The readable source of the blocks is included in `blocks/*/src`, and the full
+project with its build tools is at https://github.com/joashrajin/wedding-photo-uploader
+
+Bundled library: SimpleLightbox 2.14.3 by Andre Rinas (MIT licence),
+https://github.com/andreknieriem/simplelightbox
 
 == Installation ==
 
@@ -46,14 +69,51 @@ The plugin provides two blocks (no shortcodes are required):
 
 = What file types can guests upload? =
 
-Photos (JPEG, PNG, GIF, WebP, and HEIC/HEIF) and videos (MP4, MOV, AVI, MKV, and WebM).
-Photo and video size limits, and how many files one guest may send, are set in
-the plugin settings. The list of file types is fixed.
+Photos (JPEG, PNG, GIF and WebP, plus HEIC/HEIF where your server can convert them) and videos
+(MP4, MOV, AVI, MKV and WebM). MP4 is the safest choice for video: AVI and MKV files
+are accepted, but most browsers cannot play them.
+
+= Why can guests not upload large videos? =
+
+You can set separate size limits for photos and videos in the plugin settings, but
+your server has its own limit too, and the lower one applies. The settings screen
+shows what your server accepts. Your host can raise it.
 
 = Do uploads appear immediately? =
 
 No. Uploads enter a moderation queue and only appear in the gallery after you
-approve them.
+approve them. Until then the files are private, are stored under names that cannot be
+guessed, and are not listed anywhere public or in your Media Library.
+
+= My site runs on Nginx. Do I need to do anything? =
+
+On Apache, the plugin also blocks direct web access to uploads that are not approved.
+Nginx does not read those rules. The files still have names that cannot be guessed, but
+you can block them completely by adding this to your server configuration:
+
+`location ^~ /wp-content/uploads/wedding-photos/ { deny all; return 404; }`
+
+= How do I stop strangers from uploading? =
+
+Turn on **Event Access Code** in the plugin settings and share the code with your guests,
+for example on the invitation. The form then asks for it. You can also set a maximum
+number of files for the whole site.
+
+= Is location data removed from every file? =
+
+It is removed from every new photo. It is not removed from videos, or from photos that were
+approved before version 1.4.0.
+
+= Guests see "This page has expired" =
+
+The form contains a security token that lasts up to a day. If you use a page caching
+plugin, exclude the page with the upload form from the cache.
+
+= What happens to the photos if I delete the plugin? =
+
+They are kept. Deleting the plugin removes its settings and its list of uploads, but
+the photos and videos stay in your Media Library. Approve what you want to use first:
+items that were never approved stay private and blocked from the web.
 
 = Does it use shortcodes? =
 
@@ -65,57 +125,38 @@ Yes. The site admin (the *Notification Email* address in the plugin settings)
 receives an email when new media is uploaded for review. Notifications are batched
 so a guest uploading many files only triggers one email.
 
-= How do I block direct web access to pending uploads on Nginx? =
+== Screenshots ==
 
-Pending guest files live under `wp-content/uploads/wedding-photos/`. Apache sites
-get a deny rule via `.htaccess` when the plugin is activated. On **Nginx**, add
-a server block such as:
-
-`location ^~ /wp-content/uploads/wedding-photos/ { deny all; return 404; }`
-
-(Adjust the path if your uploads directory uses a custom `UPLOADS` constant.)
-
-= Does the plugin remove GPS/EXIF from every file? =
-
-**Photos:** common raster types (JPEG, PNG, GIF, WebP) are re-saved to drop
-metadata. **HEIC/HEIF** metadata is stripped when Imagick can read the format.
-If Imagick is missing or cannot read HEIC/HEIF, location and other EXIF may
-remain in the stored file.
-
-**Videos:** metadata (including location) is **not** stripped. Use a separate
-workflow or tool if you need video metadata removed before guests upload.
-
-== Privacy ==
-
-Guest uploads store the following on your site. None of it is sent to the plugin author or to any other server.
-
-* The name the guest types into the form. It is kept so you can moderate the upload and, once you approve it, credit that person in the gallery.
-* A one-way hash of the guest's IP address, from `wpu_hash_client_ip()` (`wp_hash()`). The raw IP address is not stored. The hash is saved on the upload row so quotas can count that guest.
-* Rate-limit counters. These are transients. Each key starts with `wpu_u_rl_` and contains the first 32 characters of that same hash, not the raw IP. They expire on their own. The daily counter is the longest and is deleted within about 25 hours.
-* The photo or video, and the original filename without its extension, stored as the attachment title (`post_title`). These are Media Library attachments. Approved files are public. Pending files stay private until you approve them. Uninstalling the plugin leaves every attachment and its file in place.
-
-The guest name and the hashed IP are used to enforce upload quotas, to moderate submissions, and to credit the uploader in the gallery.
-
-The notification email does not include the guest's name, the filename, or an IP address. By default the subject is the site name plus a short notice, and the body is only a count of items waiting for review and a link to the moderation screen.
-
-The database row, including the name and the hashed IP, is removed when that upload is rejected or deleted, and every row is removed on uninstall. The media files remain.
-
-Video files keep their metadata, which can include location. Photo metadata is removed when the server can re-save the image. HEIC/HEIF metadata is removed only when Imagick can read that format.
-
-If you use this plugin, say this in your site's privacy policy. The same text is suggested under **Settings → Privacy**.
+1. The upload form guests see.
+2. The gallery of approved photos and videos.
+3. The moderation screen, where you approve or reject uploads.
+4. The settings screen.
 
 == Changelog ==
 
-= 1.3.0 =
-* Security: pending guest uploads are stored in a protected directory, kept private,
-  and hidden from REST/Media Library until approved; admin preview uses an AJAX proxy.
-* Security: reject/delete remove attachments via wp_delete_attachment; approve
-  publishes files to the public upload tree for the gallery.
-* Security: stricter rate limits (30/min default), hourly/daily caps, IP-aware quotas,
-  optional event access code, honeypot, and lower default size limits.
-* Security: strip image EXIF/metadata on upload; server-verified MIME types for uploads.
-* Database: adds uploader_ip column for quota tracking.
-* See CHANGELOG.md for nginx/.htaccess notes and upgrading sites with legacy public pending files.
+= 1.4.0 =
+* Privacy fix: uploads waiting for review, or rejected, are now private and stored
+  under random names in a protected directory. Before, their addresses were listed by
+  the WordPress REST API. Existing uploads are moved when you update.
+* Privacy: location and other camera data is removed from photos, without losing quality.
+* New: optional event access code, a limit on the total number of files, and limits per
+  hour and day.
+* New: GIF and WebP photos.
+* New: choose which media the gallery shows, its order, and whether to show the
+  filter buttons, in the block settings.
+* Fixed: deleting an item now also deletes its file and thumbnails.
+* Fixed: guests now see why a file could not be uploaded, and the size limits shown
+  include the server's own limit.
+* Fixed: the Clear Selection button, lightbox captions, and the custom button text
+  after an upload.
+* Fixed: the gallery's columns, colours, font size, corner and alignment settings now
+  apply on the site, not only in the editor.
+* Fixed: HEIC, AVI and MKV files that some browsers send without a recognised type.
+* Fixed: both blocks now work in the editor on WordPress 5.8 to 6.5.
+* Fixed: the plugin's styles and scripts no longer load on, or affect, other pages.
+* Updated SimpleLightbox to 2.14.3.
+* Developers: all filters now start with `wedding_photo_uploader_` instead of `wpu_`.
+* There was no public version 1.3.0.
 
 = 1.2.0 =
 * New: email notification to the site admin when guests upload new media for
@@ -169,11 +210,8 @@ If you use this plugin, say this in your site's privacy policy. The same text is
 
 == Upgrade Notice ==
 
-= 1.3.0 =
-Security update: guest uploads are private until approved. Database and directory
-updates run automatically on plugin load — no deactivate/reactivate needed. Pending
-media uploaded before this version may still be at old public URLs — review or migrate
-if needed.
+= 1.4.0 =
+Important privacy fix: uploads awaiting review are no longer publicly listed, and photos lose their location data. If you use the plugin's wpu_ filters, rename them to wedding_photo_uploader_.
 
 = 1.2.0 =
 Adds email notifications to the site admin when new media is uploaded. Safe drop-in update.
