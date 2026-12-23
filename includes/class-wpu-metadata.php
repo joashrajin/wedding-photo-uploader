@@ -31,8 +31,9 @@ class Wedding_Photo_Uploader_Metadata {
      * Remove the metadata from a JPEG, PNG, WebP or GIF file.
      *
      * @param string $path Absolute path of the file, which is rewritten.
-     * @return bool Whether the file is now free of metadata. False if it is
-     *              damaged or in another format; it is then left as it was.
+     * @return bool|null True if the file is now free of metadata, false if it could
+     *                   not be read or written, null if it is damaged or in another
+     *                   format. Unless true, it is left as it was.
      */
     public static function remove($path) {
         wp_raise_memory_limit('image');
@@ -45,7 +46,7 @@ class Wedding_Photo_Uploader_Metadata {
 
         $pieces = self::get_pieces($data);
         if (!$pieces) {
-            return false;
+            return null;
         }
 
         $temp   = $path . '.tmp';
@@ -264,14 +265,14 @@ class Wedding_Photo_Uploader_Metadata {
         $colors = ord($data[10]);
         $pos    = 13 + ($colors & 0x80 ? 3 * (2 << ($colors & 7)) : 0);
         $pieces = array(array(0, $pos));
+        $images = 0;
 
         while ($pos < $length) {
             $start = $pos;
             $keep  = true;
 
             if ($data[$pos] === ';') {
-                $pieces[] = ';';
-                return $pieces;
+                break;
             }
             if ($data[$pos] === '!' && $pos + 2 < $length) {
                 $label = ord($data[$pos + 1]);
@@ -282,13 +283,13 @@ class Wedding_Photo_Uploader_Metadata {
                 $colors = ord($data[$pos + 9]);
                 $pos += 11 + ($colors & 0x80 ? 3 * (2 << ($colors & 7)) : 0);
             } else {
-                return null;
+                break;
             }
 
             // Both kinds of block end with a list of parts, closed by an empty one.
             do {
                 if ($pos >= $length) {
-                    return null;
+                    break 2;
                 }
                 $size = ord($data[$pos]);
                 $pos += $size + 1;
@@ -297,8 +298,12 @@ class Wedding_Photo_Uploader_Metadata {
             if ($keep) {
                 $pieces[] = array($start, $pos - $start);
             }
+            $images += $data[$start] === ',' ? 1 : 0;
         }
-        return null;
+
+        // Browsers show an animation up to where the file is cut off, so keep that much.
+        $pieces[] = ';';
+        return $images ? $pieces : null;
     }
 
     /**

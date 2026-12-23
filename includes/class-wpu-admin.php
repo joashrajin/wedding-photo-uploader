@@ -98,13 +98,13 @@ class Wedding_Photo_Uploader_Admin {
             wp_die(esc_html__('Invalid action', 'wedding-photo-uploader'));
         }
 
-        $done = $this->apply_action($action, absint($_GET['photo_id']));
+        $outcomes = $this->apply_to_all($action, array(absint($_GET['photo_id'])), $tab);
 
         // From the pending tab, follow the item to its new tab.
-        if ($done && $tab === 'pending') {
+        if (!$outcomes['failed'] && $tab === 'pending') {
             $tab = $action === 'approve' ? 'approved' : 'rejected';
         }
-        $this->redirect($tab, $action, $done ? 1 : 0, $done ? 0 : 1);
+        $this->redirect($tab, $action, $outcomes);
     }
 
     /**
@@ -123,19 +123,29 @@ class Wedding_Photo_Uploader_Admin {
         $ids    = isset($_POST['photo_ids']) ? array_filter(array_map('absint', (array) $_POST['photo_ids'])) : array();
 
         if (!in_array($action, array('approve', 'reject', 'delete'), true)) {
-            $this->redirect($tab, 'no_action', 0);
+            $this->redirect($tab, 'no_action');
         }
         if (!$ids) {
-            $this->redirect($tab, 'no_items', 0);
+            $this->redirect($tab, 'no_items');
         }
 
-        $done = 0;
-        foreach ($ids as $id) {
-            if ($this->apply_action($action, $id)) {
-                $done++;
-            }
+        $this->redirect($tab, $action, $this->apply_to_all($action, $ids, $tab));
+    }
+
+    /**
+     * Apply an action to several items.
+     *
+     * @return int[] How many items had each outcome of apply_action().
+     */
+    private function apply_to_all($action, $ids, $tab) {
+        $outcomes = array('count' => 0, 'failed' => 0, 'exposed' => 0);
+        if (Wedding_Photo_Uploader_Activator::is_upgrading()) {
+            $this->redirect($tab, 'busy');
         }
-        $this->redirect($tab, $action, $done, count($ids) - $done);
+        foreach ($ids as $id) {
+            $outcomes[$this->apply_action($action, $id)]++;
+        }
+        return $outcomes;
     }
 
     private function require_permission() {
@@ -144,14 +154,12 @@ class Wedding_Photo_Uploader_Admin {
         }
     }
 
-    private function redirect($tab, $result, $count, $failed = 0) {
-        wp_safe_redirect(add_query_arg(array(
+    private function redirect($tab, $result, $outcomes = array()) {
+        wp_safe_redirect(add_query_arg(array_merge(array(
             'page'   => self::PAGE,
             'tab'    => $tab,
             'result' => $result,
-            'count'  => $count,
-            'failed' => $failed,
-        ), admin_url('admin.php')));
+        ), $outcomes), admin_url('admin.php')));
         exit;
     }
 
@@ -159,7 +167,8 @@ class Wedding_Photo_Uploader_Admin {
      * Approve, reject or delete one item, keeping its files in step so that only
      * approved media is public.
      *
-     * @return bool Whether the item existed and the action succeeded.
+     * @return string 'count' if it succeeded, 'failed' if nothing changed, or 'exposed'
+     *                if the item was rejected but its file is still publicly reachable.
      */
     private function apply_action($action, $id) {
         global $wpdb;
@@ -168,29 +177,32 @@ class Wedding_Photo_Uploader_Admin {
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table.
         $image_id = (int) $wpdb->get_var($wpdb->prepare("SELECT image_id FROM {$wpdb->prefix}wedding_photos WHERE id = %d", $id));
         if (!$image_id) {
-            return false;
+            return 'failed';
         }
 
         if ($action === 'delete') {
             // Removes the file, all its thumbnails and the Media Library entry.
             if (get_post($image_id) && !Wedding_Photo_Uploader_Media::delete($image_id)) {
-                return false;
+                return 'failed';
             }
             $wpdb->delete($table, array('id' => $id), array('%d'));
-            return true;
+            return 'count';
         }
 
         $approve = $action === 'approve';
+        $moved   = true;
         if (get_post($image_id)) {
-            if (!$approve) {
-                Wedding_Photo_Uploader_Media::hide($image_id);
-            } elseif (!Wedding_Photo_Uploader_Media::publish($image_id)) {
-                return false;
+            $moved = $approve ? Wedding_Photo_Uploader_Media::publish($image_id) : Wedding_Photo_Uploader_Media::hide($image_id);
+            if ($approve && !$moved) {
+                return 'failed';
             }
         }
         $updated = $wpdb->update($table, array('status' => $approve ? 'approved' : 'rejected'), array('id' => $id), array('%s'), array('%d'));
         // phpcs:enable
-        return $updated !== false;
+        if ($updated === false) {
+            return 'failed';
+        }
+        return $moved ? 'count' : 'exposed';
     }
 
     /**
@@ -207,10 +219,15 @@ class Wedding_Photo_Uploader_Admin {
      */
     private function render_result_notice() {
         // phpcs:disable WordPress.Security.NonceVerification.Recommended -- Only chooses which message to show.
-        $result = isset($_GET['result']) ? sanitize_key($_GET['result']) : '';
-        $count  = isset($_GET['count']) ? absint($_GET['count']) : 0;
-        $failed = isset($_GET['failed']) ? absint($_GET['failed']) : 0;
+        $result  = isset($_GET['result']) ? sanitize_key($_GET['result']) : '';
+        $count   = isset($_GET['count']) ? absint($_GET['count']) : 0;
+        $failed  = isset($_GET['failed']) ? absint($_GET['failed']) : 0;
+        $exposed = isset($_GET['exposed']) ? absint($_GET['exposed']) : 0;
         // phpcs:enable
+
+        if (Wedding_Photo_Uploader_Activator::has_failed()) {
+            printf('<div class="notice notice-error"><p>%s</p></div>', esc_html__('Some earlier uploads could not be moved, so files that are not approved may still open at their old address. Please ask your host to make the WordPress uploads directory writable. The plugin tries again every hour.', 'wedding-photo-uploader'));
+        }
 
         $type = 'success';
         switch ($result) {
@@ -225,6 +242,10 @@ class Wedding_Photo_Uploader_Admin {
             case 'delete':
                 /* translators: %d: number of items */
                 $message = sprintf(_n('%d item deleted.', '%d items deleted.', $count, 'wedding-photo-uploader'), $count);
+                break;
+            case 'busy':
+                $type    = 'error';
+                $message = __('Your earlier uploads are still being updated. Please try again in a few minutes.', 'wedding-photo-uploader');
                 break;
             case 'no_action':
                 $type    = 'error';
@@ -244,8 +265,15 @@ class Wedding_Photo_Uploader_Admin {
         if ($failed) {
             printf('<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html(sprintf(
                 /* translators: %d: number of items */
-                _n('%d item could not be updated. Its file may be damaged or missing, or the uploads directory may not be writable.', '%d items could not be updated. Their files may be damaged or missing, or the uploads directory may not be writable.', $failed, 'wedding-photo-uploader'),
+                _n('%d item could not be updated. Its file may be damaged, missing or in a format this server cannot convert (such as HEIC), or the uploads directory may not be writable.', '%d items could not be updated. Their files may be damaged, missing or in a format this server cannot convert (such as HEIC), or the uploads directory may not be writable.', $failed, 'wedding-photo-uploader'),
                 $failed
+            )));
+        }
+        if ($exposed) {
+            printf('<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html(sprintf(
+                /* translators: %d: number of items */
+                _n('%d item was rejected, but its file could not be moved and still opens at its old address. Make the WordPress uploads directory writable, then reject it again.', '%d items were rejected, but their files could not be moved and still open at their old addresses. Make the WordPress uploads directory writable, then reject them again.', $exposed, 'wedding-photo-uploader'),
+                $exposed
             )));
         }
     }
@@ -292,10 +320,14 @@ class Wedding_Photo_Uploader_Admin {
      * Keep unapproved uploads out of the Media Library and the media picker.
      */
     public function leave_out_unapproved($query) {
-        $query['meta_query'][] = array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Admin only, and few posts have this key.
+        $approved = array(
             'key'     => Wedding_Photo_Uploader_Media::UNAPPROVED,
             'compare' => 'NOT EXISTS',
         );
+        // Nested, because another plugin's conditions may be joined with OR.
+        $query['meta_query'] = empty($query['meta_query']) // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Admin only, and few posts have this key.
+            ? array($approved)
+            : array('relation' => 'AND', $query['meta_query'], $approved);
         return $query;
     }
 
@@ -305,8 +337,8 @@ class Wedding_Photo_Uploader_Admin {
     public function leave_out_unapproved_in_list($query) {
         global $pagenow;
         if ($pagenow === 'upload.php' && is_admin() && $query->is_main_query()) {
-            $args = $this->leave_out_unapproved(array('meta_query' => (array) $query->get('meta_query'))); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- As above.
-            $query->set('meta_query', array_filter($args['meta_query']));
+            $args = $this->leave_out_unapproved(array('meta_query' => $query->get('meta_query'))); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- As above.
+            $query->set('meta_query', $args['meta_query']);
         }
     }
 
@@ -317,7 +349,7 @@ class Wedding_Photo_Uploader_Admin {
         $text = array(
             __('When you upload photos or videos through our upload form, we store the files, their original names and the name you enter. Once we approve an upload, it appears in our gallery and may be credited to that name.', 'wedding-photo-uploader'),
             __('Location and other camera data is removed from photos when you upload them. Videos keep the information your camera saved in them, which can include where they were filmed.', 'wedding-photo-uploader'),
-            __('To prevent abuse, we count uploads per internet connection. The address is stored only as a one-way hash, for up to 24 hours.', 'wedding-photo-uploader'),
+            __('To prevent abuse, we count uploads per internet connection. The address is stored only as a one-way hash, and is deleted within about two days.', 'wedding-photo-uploader'),
             __('The upload form does not send your files or details to any other service.', 'wedding-photo-uploader'),
         );
         wp_add_privacy_policy_content(

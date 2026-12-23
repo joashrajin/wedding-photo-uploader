@@ -15,10 +15,12 @@ combines them.
 - Approving moves the files to the normal uploads directory. Rejecting moves them back under
   a new name, so an address somebody saved stops working. Rejected items can still be approved.
 - Unapproved uploads no longer appear in the Media Library or the media picker.
-- Existing uploads are moved and hidden in the same way on upgrade.
+- Existing uploads are moved and hidden in the same way on upgrade. If the files cannot be
+  moved, the moderation screen says so and the plugin tries again every hour.
 - Location and other camera data is removed from photos on upload, without saving the picture
   again, so quality, colour profile, animation and orientation are kept. The original of a
   converted HEIC photo is deleted. Photos uploaded earlier are cleaned when they are approved.
+  HEIC photos that 1.2.0 left unconverted can only be approved if the server can convert them.
   **Videos keep their data. So do photos that were approved before this release.**
 - WordPress no longer saves a video's embedded cover picture as a separate public image, which
   skipped moderation. Covers of unapproved videos are hidden on upgrade.
@@ -32,7 +34,8 @@ combines them.
 - Optional limit on the number of files from all guests together.
 - Limits per connection and hour (3,000) and day (10,000), besides the one per minute (200).
   They are generous because guests at a venue often share one connection. Filters:
-  `wedding_photo_uploader_rate_limit`, `..._rate_limit_hourly`, `..._rate_limit_daily`.
+  `wedding_photo_uploader_upload_rate_limit`, `..._upload_rate_limit_hourly`,
+  `..._upload_rate_limit_daily`.
 - A hidden form field that catches automated spam.
 - GIF and WebP photos.
 - Gallery block settings for media type, sort order and filter buttons.
@@ -61,8 +64,7 @@ combines them.
 ### Changed
 - All PHP names, options and filters use the prefix `wedding_photo_uploader_` instead of
   `wpu_` (WordPress.org requires more than three letters). Settings are migrated.
-  **Custom code using the `wpu_*` filters must be updated:** `wpu_upload_rate_limit` is
-  now `wedding_photo_uploader_rate_limit`; for the others, replace the prefix.
+  **Custom code using the `wpu_*` filters must be updated:** replace the prefix.
 - SimpleLightbox updated from 2.14.2 to 2.14.3.
 
 ---

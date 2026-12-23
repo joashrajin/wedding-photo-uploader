@@ -85,12 +85,6 @@ class Wedding_Photo_Uploader_Form {
         ));
 
         $styles = array();
-        if (!empty($attributes['backgroundColor'])) {
-            $styles[] = 'background-color: ' . $attributes['backgroundColor'];
-        }
-        if (!empty($attributes['textColor'])) {
-            $styles[] = 'color: ' . $attributes['textColor'];
-        }
         if (!empty($attributes['fontSize'])) {
             $styles[] = 'font-size: ' . $this->add_css_unit($attributes['fontSize']);
         }
@@ -107,9 +101,19 @@ class Wedding_Photo_Uploader_Form {
             $styles[] = 'border-radius: ' . $this->add_css_unit($attributes['borderRadius']);
         }
 
+        $styles = $styles ? array(safecss_filter_attr(implode('; ', $styles))) : array();
+
+        // Checked separately, because safecss_filter_attr() refuses rgb() and hsl().
+        foreach (array('background-color' => 'backgroundColor', 'color' => 'textColor') as $property => $name) {
+            $color = Wedding_Photo_Uploader_Gallery::sanitize_color($attributes[$name] ?? '');
+            if ($color !== '') {
+                $styles[] = $property . ': ' . $color;
+            }
+        }
+
         $wrapper = array('class' => 'wedding-photo-uploader');
         if ($styles) {
-            $wrapper['style'] = safecss_filter_attr(implode('; ', $styles)) . ';';
+            $wrapper['style'] = implode('; ', $styles) . ';';
         }
 
         $title       = $attributes['title'] ?? __('Share Your Wedding Media', 'wedding-photo-uploader');
@@ -118,7 +122,7 @@ class Wedding_Photo_Uploader_Form {
 
         ob_start();
         ?>
-        <div <?php echo get_block_wrapper_attributes($wrapper); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Core escapes these attributes. ?>>
+        <div <?php echo Wedding_Photo_Uploader_Gallery::get_wrapper_attributes($wrapper); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Core escapes these attributes. ?>>
             <h2 class="wedding-photo-uploader-title"><?php echo wp_kses_post($title); ?></h2>
             <p class="wedding-photo-uploader-description"><?php echo wp_kses_post($description); ?></p>
 
@@ -197,7 +201,7 @@ class Wedding_Photo_Uploader_Form {
             wp_send_json_error(array(
                 'message' => implode("\n", $result->get_error_messages()),
                 // Sending the other files would fail in the same way.
-                'stop'    => $result->get_error_data() === 'stop',
+                'stop'    => in_array('stop', array_map(array($result, 'get_error_data'), $result->get_error_codes()), true),
             ));
         }
 
@@ -228,6 +232,10 @@ class Wedding_Photo_Uploader_Form {
         }
 
         $settings = $this->get_settings();
+        if (!empty($settings['access_code_enabled']) && !isset($_POST[self::CODE_FIELD])) {
+            // The guest opened the form, or a cache stored it, before a code was required.
+            return new WP_Error('expired', __('This page has expired. Please reload it and try again.', 'wedding-photo-uploader'), 'stop');
+        }
         $code     = isset($_POST[self::CODE_FIELD]) ? self::normalize_code(wp_unslash($_POST[self::CODE_FIELD])) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- normalize_code() sanitizes it.
         $refused  = $this->check_access_code($code, $settings);
         if ($refused) {
@@ -261,7 +269,10 @@ class Wedding_Photo_Uploader_Form {
         foreach ($files as $file) {
             $result = $this->store_file($file, $uploader_name, $settings);
             if (is_wp_error($result)) {
-                $errors->add($result->get_error_code(), $result->get_error_message());
+                $errors->add($result->get_error_code(), $result->get_error_message(), $result->get_error_data());
+                if ($result->get_error_data() === 'stop') {
+                    break;
+                }
             } else {
                 $stored++;
             }
@@ -313,8 +324,6 @@ class Wedding_Photo_Uploader_Form {
      * @return true|WP_Error
      */
     private function store_file($file, $uploader_name, $settings) {
-        global $wpdb;
-
         $name = sanitize_file_name($file['name']);
 
         if ((int) $file['error'] !== UPLOAD_ERR_OK) {
@@ -353,7 +362,10 @@ class Wedding_Photo_Uploader_Form {
             if ($real === 'video/x-msvideo') {
                 $real = 'video/avi'; // Two names for the same format.
             }
-            if ($real && !in_array($real, $allowed, true)) {
+            // Cameras label the same kinds of video in many ways. WordPress checks them again below.
+            $is_video = $kind === 'video' && $real
+                && (strpos($real, 'video/') === 0 || ($real === 'application/octet-stream' && $this->is_quicktime($file['tmp_name'])));
+            if ($real && !$is_video && !in_array($real, $allowed, true)) {
                 return new WP_Error('content', sprintf(
                     /* translators: %s: file name */
                     __('%s: this file is damaged or is not a real photo or video.', 'wedding-photo-uploader'),
@@ -364,7 +376,7 @@ class Wedding_Photo_Uploader_Form {
 
         $full = $this->check_quota($uploader_name, $settings);
         if ($full) {
-            return new WP_Error('quota', $full);
+            return new WP_Error('quota', $full, 'stop');
         }
 
         if (!function_exists('wp_handle_upload')) {
@@ -392,7 +404,7 @@ class Wedding_Photo_Uploader_Form {
 
         // Clean photos before WordPress copies their camera data to every thumbnail.
         // HEIC is cleaned below, once WordPress has converted it.
-        $is_heic = (bool) preg_match('/\.hei[cf]$/i', $upload['file']);
+        $is_heic = Wedding_Photo_Uploader_Media::is_heic($upload['file']);
         if ($kind === 'photo' && !$is_heic && !Wedding_Photo_Uploader_Media::clean_photo($upload['file'])) {
             wp_delete_file($upload['file']);
             return new WP_Error('content', $this->get_photo_error($name));
@@ -403,7 +415,7 @@ class Wedding_Photo_Uploader_Form {
             'post_title'     => preg_replace('/\.[^.]+$/', '', $name),
             'post_content'   => '',
             'post_status'    => 'private', // Made public when an admin approves it.
-            'meta_input'     => array(Wedding_Photo_Uploader_Media::UNAPPROVED => 1),
+            'meta_input'     => $kind === 'photo' && !$is_heic ? array(Wedding_Photo_Uploader_Media::CLEANED => 1) : array(),
         ), $upload['file'], 0, true);
 
         if (is_wp_error($attach_id)) {
@@ -411,21 +423,36 @@ class Wedding_Photo_Uploader_Form {
             return new WP_Error('save', $this->get_save_error($name));
         }
 
+        // Other plugins may act on new media, and fail.
+        try {
+            $error = $this->finish_item($attach_id, $upload['file'], $kind, $name, $uploader_name);
+        } catch (Throwable $e) {
+            $error = $this->get_save_error($name);
+        }
+        if ($error) {
+            Wedding_Photo_Uploader_Media::delete($attach_id);
+            return new WP_Error('save', $error);
+        }
+        return true;
+    }
+
+    /**
+     * Create a new upload's thumbnails and add it to the moderation queue.
+     *
+     * @return string What to tell the guest if that failed, or ''.
+     */
+    private function finish_item($attach_id, $path, $kind, $name, $uploader_name) {
+        global $wpdb;
+
         add_filter('wp_read_video_metadata', array($this, 'drop_cover'));
-        $metadata = wp_generate_attachment_metadata($attach_id, $upload['file']);
+        $metadata = wp_generate_attachment_metadata($attach_id, $path);
         remove_filter('wp_read_video_metadata', array($this, 'drop_cover'));
         wp_update_attachment_metadata($attach_id, $metadata);
 
-        $usable = $kind === 'video' || (!empty($metadata['width']) && wp_attachment_is_image($attach_id));
-        if ($usable && $is_heic) {
-            $converted = wp_check_filetype(wp_basename(get_attached_file($attach_id, true)));
-            $usable    = !in_array($converted['ext'], array('heic', 'heif'), true) && Wedding_Photo_Uploader_Media::clean_attachment($attach_id);
-            // WordPress leaves the original type on the converted photo.
-            wp_update_post(array('ID' => $attach_id, 'post_mime_type' => $converted['type']));
-        }
-        if (!$usable) {
-            wp_delete_attachment($attach_id, true);
-            return new WP_Error('content', $this->get_photo_error($name));
+        if ($kind === 'photo' && (empty($metadata['width'])
+            || !wp_attachment_is_image($attach_id)
+            || !Wedding_Photo_Uploader_Media::clean_attachment($attach_id))) {
+            return $this->get_photo_error($name);
         }
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- The plugin's own table.
@@ -441,13 +468,23 @@ class Wedding_Photo_Uploader_Form {
             ),
             array('%d', '%s', '%s', '%s', '%s', '%s')
         );
-
         if (!$saved) {
-            wp_delete_attachment($attach_id, true);
-            return new WP_Error('save', $this->get_save_error($name));
+            return $this->get_save_error($name);
         }
 
-        return true;
+        // Last, so that a photo the server gave up on halfway is left in the Media
+        // Library, where the owner can find and delete it.
+        update_post_meta($attach_id, Wedding_Photo_Uploader_Media::UNAPPROVED, 1);
+        return '';
+    }
+
+    /**
+     * Recognise MP4 and MOV files that PHP cannot name, by the label of their first part.
+     */
+    private function is_quicktime($path) {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- The first bytes of a local file.
+        $start = (string) file_get_contents($path, false, null, 4, 4);
+        return in_array($start, array('ftyp', 'free', 'skip', 'wide', 'mdat', 'moov'), true);
     }
 
     /**
@@ -478,16 +515,16 @@ class Wedding_Photo_Uploader_Form {
      *
      * The form sends one file per request, and all guests at a venue may share one
      * connection, so the defaults are generous. Tune them with the
-     * 'wedding_photo_uploader_rate_limit' (per minute), '..._rate_limit_hourly' and
-     * '..._rate_limit_daily' filters; 0 turns a limit off.
+     * 'wedding_photo_uploader_upload_rate_limit' (per minute), '..._upload_rate_limit_hourly'
+     * and '..._upload_rate_limit_daily' filters; 0 turns a limit off.
      *
      * @return bool Whether the request may continue.
      */
     private function check_rate_limit() {
         $limits = array(
-            array((int) apply_filters('wedding_photo_uploader_rate_limit', 200), MINUTE_IN_SECONDS),
-            array((int) apply_filters('wedding_photo_uploader_rate_limit_hourly', 3000), HOUR_IN_SECONDS),
-            array((int) apply_filters('wedding_photo_uploader_rate_limit_daily', 10000), DAY_IN_SECONDS),
+            array((int) apply_filters('wedding_photo_uploader_upload_rate_limit', 200), MINUTE_IN_SECONDS),
+            array((int) apply_filters('wedding_photo_uploader_upload_rate_limit_hourly', 3000), HOUR_IN_SECONDS),
+            array((int) apply_filters('wedding_photo_uploader_upload_rate_limit_daily', 10000), DAY_IN_SECONDS),
         );
         foreach ($limits as $limit) {
             if ($limit[0] > 0 && !$this->count_event('upload', $limit[0], $limit[1])) {
@@ -516,7 +553,7 @@ class Wedding_Photo_Uploader_Form {
             return false;
         }
         if ($add) {
-            set_transient($key, $count + 1, $period);
+            set_transient($key, $count + 1, $period - time() % $period);
         }
         return true;
     }
@@ -681,9 +718,7 @@ class Wedding_Photo_Uploader_Form {
             : array('jpg', 'jpeg', 'png');
         $extensions = array_values(array_intersect($extensions, array_keys(self::MIME_TYPES)));
 
-        $converts_heic = version_compare(get_bloginfo('version'), '6.7', '>=')
-            && wp_image_editor_supports(array('mime_type' => 'image/heic'));
-        return $converts_heic ? $extensions : array_values(array_diff($extensions, array('heic', 'heif')));
+        return Wedding_Photo_Uploader_Media::can_convert_heic() ? $extensions : array_values(array_diff($extensions, array('heic', 'heif')));
     }
 
     /**

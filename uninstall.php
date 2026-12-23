@@ -19,8 +19,11 @@ function wedding_photo_uploader_uninstall_site() {
     delete_option('wedding_photo_uploader_version');
     delete_option('wedding_photo_uploader_settings');
     delete_transient('wedding_photo_uploader_notified');
-    delete_transient('wedding_photo_uploader_upgrading');
+    delete_transient('wedding_photo_uploader_upgrade_failed');
+    delete_option('wedding_photo_uploader_upgrading.lock');
     delete_post_meta_by_key('_wedding_photo_uploader_unapproved');
+    delete_post_meta_by_key('_wedding_photo_uploader_cleaned');
+    delete_post_meta_by_key('_wedding_photo_uploader_move');
 
     // Names used before 1.4.0.
     delete_option('wpu_version');

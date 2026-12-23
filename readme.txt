@@ -45,8 +45,8 @@ Location and other camera data is removed from photos when they are uploaded.
 **Videos keep theirs**, which can include where they were filmed.
 
 To limit abuse, uploads are counted per internet connection. The IP address is stored
-only as a one-way hash, for up to 24 hours. The plugin does not contact any outside
-service. It suggests text for your privacy policy under **Settings → Privacy**.
+only as a one-way hash, which is deleted within about two days. The plugin does not
+contact any outside service. It suggests text for your privacy policy under **Settings → Privacy**.
 
 = Source code =
 
@@ -93,6 +93,10 @@ you can block them completely by adding this to your server configuration:
 
 `location ^~ /wp-content/uploads/wedding-photos/ { deny all; return 404; }`
 
+Change the path if your site uses a custom uploads directory. On a multisite network, add
+one rule for each site that uses the plugin, for example with
+`/wp-content/uploads/sites/2/wedding-photos/`.
+
 = How do I stop strangers from uploading? =
 
 Turn on **Event Access Code** in the plugin settings and share the code with your guests,
@@ -138,6 +142,8 @@ so a guest uploading many files only triggers one email.
 * Privacy fix: uploads waiting for review, or rejected, are now private and stored
   under random names in a protected directory. Before, their addresses were listed by
   the WordPress REST API. Existing uploads are moved when you update.
+* HEIC photos that are still waiting from an earlier version can only be approved if your
+  server can convert them.
 * Privacy: location and other camera data is removed from photos, without losing quality.
 * New: optional event access code, a limit on the total number of files, and limits per
   hour and day.

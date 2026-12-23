@@ -98,7 +98,7 @@ class Wedding_Photo_Uploader_Gallery {
             $styles[] = '--border-radius: ' . $attributes['borderRadius'] . 'px';
         }
 
-        $wrapper = get_block_wrapper_attributes(array(
+        $wrapper = self::get_wrapper_attributes(array(
             'class' => 'wedding-gallery-container',
             'style' => implode('; ', $styles) . ';',
         ));
@@ -215,17 +215,31 @@ class Wedding_Photo_Uploader_Gallery {
             'filterType'       => in_array($type, $types, true) ? $type : 'both',
             'sortBy'           => sanitize_key($attributes['sortBy'] ?? 'date_desc'),
             'showFilters'      => (bool) ($attributes['showFilters'] ?? true),
-            'backgroundColor'  => $this->sanitize_color($attributes['backgroundColor'] ?? ''),
-            'textColor'        => $this->sanitize_color($attributes['textColor'] ?? ''),
+            'backgroundColor'  => self::sanitize_color($attributes['backgroundColor'] ?? ''),
+            'textColor'        => self::sanitize_color($attributes['textColor'] ?? ''),
             'fontSize'         => absint($attributes['fontSize'] ?? 0),
             'borderRadius'     => isset($attributes['borderRadius']) ? absint($attributes['borderRadius']) : null,
         );
     }
 
     /**
+     * Get a block's HTML attributes. Newer WordPress versions drop colours written as
+     * rgb() or hsl() from them, which the blocks have checked already.
+     */
+    public static function get_wrapper_attributes($attributes) {
+        $allow = function ($allowed, $declaration) {
+            return $allowed || preg_match('/^\s*(background-color|color|--text-color)\s*:\s*(rgb|hsl)a?\([\w\s.,%\/+-]+\)\s*$/i', $declaration);
+        };
+        add_filter('safecss_filter_attr_allow_css', $allow, 10, 2);
+        $html = get_block_wrapper_attributes($attributes);
+        remove_filter('safecss_filter_attr_allow_css', $allow, 10);
+        return $html;
+    }
+
+    /**
      * Allow hex, rgb(), hsl(), var() and named colours; nothing that could end the declaration.
      */
-    private function sanitize_color($color) {
+    public static function sanitize_color($color) {
         return is_string($color) && preg_match('/^[#a-z0-9(),.%\s\/-]+$/i', $color) ? $color : '';
     }
 

@@ -36,7 +36,8 @@ The plugin registers two Gutenberg blocks (no shortcodes):
 Uploads that are not approved are stored in `wp-content/uploads/wedding-photos/` under
 random names, and are moved to the normal uploads directory when approved. On Apache the
 plugin blocks web access to that directory with a `.htaccess` file. **Nginx** does not read
-those, so add this (adjust the path if your site uses a custom uploads directory):
+those, so add this. Adjust the path if your site uses a custom uploads directory. On a
+multisite network, add one rule per site, such as `/wp-content/uploads/sites/2/wedding-photos/`:
 
 ```nginx
 location ^~ /wp-content/uploads/wedding-photos/ {

@@ -22,6 +22,17 @@ class Wedding_Photo_Uploader_Media {
     const UNAPPROVED = '_wedding_photo_uploader_unapproved';
 
     /**
+     * Marks photos whose camera data has been removed.
+     */
+    const CLEANED = '_wedding_photo_uploader_cleaned';
+
+    /**
+     * Holds the plan for moving an attachment's files until the move is complete, so
+     * that one that was cut short can be finished later.
+     */
+    const MOVE = '_wedding_photo_uploader_move';
+
+    /**
      * Absolute path of the directory for unapproved uploads.
      */
     public static function get_private_dir() {
@@ -74,13 +85,26 @@ class Wedding_Photo_Uploader_Media {
     }
 
     /**
+     * Whether WordPress can convert HEIC photos, which most browsers cannot show, to JPEG.
+     */
+    public static function can_convert_heic() {
+        return version_compare(get_bloginfo('version'), '6.7', '>=')
+            && wp_image_editor_supports(array('mime_type' => 'image/heic'));
+    }
+
+    public static function is_heic($path) {
+        return (bool) preg_match('/\.hei[cf]$/i', $path);
+    }
+
+    /**
      * Remove camera data from a photo.
      *
-     * @return bool Whether the file is now free of it.
+     * @return bool Whether the file is now free of it. If not, it is left as it was.
      */
     public static function clean_photo($path) {
-        if (Wedding_Photo_Uploader_Metadata::remove($path)) {
-            return true;
+        $removed = Wedding_Photo_Uploader_Metadata::remove($path);
+        if ($removed !== null) {
+            return $removed;
         }
 
         // Slightly damaged files can often be repaired by saving them again.
@@ -90,41 +114,115 @@ class Wedding_Photo_Uploader_Media {
         }
         $editor->maybe_exif_rotate();
         $type  = wp_check_filetype(wp_basename($path));
-        $saved = $editor->save($path, $type['type']);
-        return !is_wp_error($saved)
-            && wp_normalize_path($saved['path']) === wp_normalize_path($path)
-            && Wedding_Photo_Uploader_Metadata::remove($path);
+        $saved = $editor->save(dirname($path) . '/' . self::get_random_name() . '.' . $type['ext'], $type['type']);
+        if (is_wp_error($saved)) {
+            return false;
+        }
+        // Some sites save pictures in another format, which cannot take this file's place.
+        if (pathinfo($saved['path'], PATHINFO_EXTENSION) === $type['ext']
+            && Wedding_Photo_Uploader_Metadata::remove($saved['path'])
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Replaces a file in the same directory.
+            && rename($saved['path'], $path)) {
+            return true;
+        }
+        wp_delete_file($saved['path']);
+        return false;
     }
 
     /**
      * Remove camera data from a photo and every other size of it.
      *
-     * WordPress converts HEIC photos to JPEG but keeps the original, camera data
-     * included, so that original is deleted.
-     *
      * @return bool Whether all files are now free of it.
      */
     public static function clean_attachment($id) {
         $file = get_attached_file($id, true);
-        if (!$file || !file_exists($file)) {
+        if (get_post_meta($id, self::CLEANED, true) || !$file || !file_exists($file)) {
             return true;
         }
 
+        if (self::is_heic($file)) {
+            if (!self::can_convert_heic()) {
+                return false;
+            }
+            self::create_sizes($id, $file);
+            $file = get_attached_file($id, true);
+            if (self::is_heic($file)) {
+                return false;
+            }
+        }
+
+        $unknown = array();
         foreach (self::get_file_names($id, $file) as $name) {
             $path = dirname($file) . '/' . $name;
             if (!file_exists($path)) {
                 continue;
             }
-            if (preg_match('/\.hei[cf]$/i', $name) && $name !== wp_basename($file)) {
+            if (self::is_heic($name)) {
+                // WordPress keeps the original of a converted photo, camera data included.
                 wp_delete_file($path);
                 $metadata = wp_get_attachment_metadata($id, true);
                 unset($metadata['original_image']);
                 wp_update_attachment_metadata($id, $metadata);
             } elseif (!self::clean_photo($path)) {
-                return false;
+                $unknown[] = $name;
             }
         }
+        if ($unknown && !self::replace_sizes($id, $file, $unknown)) {
+            return false;
+        }
+
+        // WordPress leaves the original type on a converted photo.
+        $type = wp_check_filetype(wp_basename(get_attached_file($id, true)));
+        if ($type['type'] && $type['type'] !== get_post_mime_type($id)) {
+            wp_update_post(array('ID' => $id, 'post_mime_type' => $type['type']));
+        }
+
+        // WordPress also copied some camera data to the database, and the REST API shows it.
+        $metadata = wp_get_attachment_metadata($id, true);
+        if (!empty($metadata['image_meta'])) {
+            foreach ($metadata['image_meta'] as $key => $value) {
+                if ($key !== 'orientation') {
+                    $metadata['image_meta'][$key] = is_array($value) ? array() : (is_numeric($value) ? 0 : '');
+                }
+            }
+            wp_update_attachment_metadata($id, $metadata);
+        }
+        update_post_meta($id, self::CLEANED, 1);
         return true;
+    }
+
+    /**
+     * Some sites save thumbnails in a format this plugin cannot clean, such as AVIF.
+     * Create them again from the photo, which is clean by now.
+     *
+     * @param string[] $unknown Names of the files that could not be cleaned.
+     * @return bool
+     */
+    private static function replace_sizes($id, $file, $unknown) {
+        $metadata = wp_get_attachment_metadata($id, true);
+        $edited   = get_post_meta($id, '_wp_attachment_backup_sizes', true);
+        $source   = wp_basename($file);
+        if (!$edited && !empty($metadata['original_image']) && file_exists(dirname($file) . '/' . $metadata['original_image'])) {
+            $source = $metadata['original_image'];
+        }
+        if (in_array($source, $unknown, true)) {
+            return false;
+        }
+
+        foreach (self::get_file_names($id, $file) as $name) {
+            if ($name !== $source) {
+                wp_delete_file(dirname($file) . '/' . $name);
+            }
+        }
+        delete_post_meta($id, '_wp_attachment_backup_sizes');
+        self::create_sizes($id, dirname($file) . '/' . $source);
+        return true;
+    }
+
+    private static function create_sizes($id, $source) {
+        require_once ABSPATH . 'wp-admin/includes/image.php';
+        update_attached_file($id, $source);
+        wp_update_attachment_metadata($id, wp_generate_attachment_metadata($id, $source));
     }
 
     /**
@@ -157,7 +255,8 @@ class Wedding_Photo_Uploader_Media {
     /**
      * Make an upload private.
      *
-     * @return bool
+     * @return bool False if its files could not be moved, so that they can still be
+     *              opened at their old address.
      */
     public static function hide($id) {
         update_post_meta($id, self::UNAPPROVED, 1);
@@ -165,10 +264,16 @@ class Wedding_Photo_Uploader_Media {
 
         // Before 1.4.0, WordPress saved a video's cover picture as a public attachment.
         $cover = self::get_cover($id);
-        if ($cover && !get_post_meta($cover, self::UNAPPROVED, true)) {
-            self::hide($cover);
-        }
-        return self::move($id, true);
+        $moved = !$cover || self::hide($cover);
+        return self::move($id, true) && $moved;
+    }
+
+    /**
+     * Whether the web server hands out an upload's file to anyone with its address.
+     */
+    public static function is_exposed($id) {
+        $file = get_attached_file($id, true);
+        return $file && file_exists($file) && !self::is_private_path($file);
     }
 
     /**
@@ -177,9 +282,18 @@ class Wedding_Photo_Uploader_Media {
      * @return bool
      */
     public static function delete($id) {
+        self::finish_move($id);
         $cover = self::get_cover($id);
+        $file  = get_attached_file($id, true);
+        $names = $file ? self::get_file_names($id, $file) : array();
         if (!wp_delete_attachment($id, true)) {
             return false;
+        }
+        // WordPress leaves extra formats to the plugin that made them, which may be gone.
+        foreach ($names as $name) {
+            if (file_exists(dirname($file) . '/' . $name)) {
+                wp_delete_file(dirname($file) . '/' . $name);
+            }
         }
         if ($cover) {
             wp_delete_attachment($cover, true);
@@ -234,13 +348,19 @@ class Wedding_Photo_Uploader_Media {
         $names    = array($file);
         $metadata = wp_get_attachment_metadata($id, true);
         $backups  = get_post_meta($id, '_wp_attachment_backup_sizes', true);
+        $lists    = array(is_array($backups) ? $backups : array());
 
         if (is_array($metadata)) {
+            // Plugins that save extra formats list them under 'sources'.
             $names[] = $metadata['original_image'] ?? '';
-            $names   = array_merge($names, wp_list_pluck($metadata['sizes'] ?? array(), 'file'));
+            $lists[] = $metadata['sources'] ?? array();
+            $lists[] = $metadata['sizes'] ?? array();
+            foreach ($metadata['sizes'] ?? array() as $size) {
+                $lists[] = $size['sources'] ?? array();
+            }
         }
-        if (is_array($backups)) {
-            $names = array_merge($names, wp_list_pluck($backups, 'file'));
+        foreach ($lists as $list) {
+            $names = array_merge($names, array_values(wp_list_pluck($list, 'file')));
         }
         return array_values(array_unique(array_map('wp_basename', array_filter($names))));
     }
@@ -248,9 +368,13 @@ class Wedding_Photo_Uploader_Media {
     /**
      * Move an attachment's files into or out of the private directory.
      *
-     * @return bool False if a file could not be moved. All are then back in place.
+     * @return bool False if they could not be moved. They are then where they were.
      */
     private static function move($id, $to_private) {
+        if (!self::finish_move($id)) {
+            return false;
+        }
+
         $file = get_attached_file($id, true);
         if (!$file || !file_exists($file)) {
             return true; // Some sites keep media on another server.
@@ -284,23 +408,42 @@ class Wedding_Photo_Uploader_Media {
             ? self::rename_all($names, self::get_random_name())
             : array_combine($names, $names);
 
-        $moved = array();
-        foreach ($renamed as $old => $new) {
-            if (!file_exists($source . '/' . $old)) {
-                continue;
-            }
-            // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename, WordPress.PHP.NoSilencedErrors.Discouraged -- Both paths are in the uploads directory; failure is handled.
-            if (!@rename($source . '/' . $old, $target . '/' . $new)) {
-                foreach ($moved as $back_to => $from) {
-                    // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- As above.
-                    rename($target . '/' . $from, $source . '/' . $back_to);
-                }
-                return false;
-            }
-            $moved[$old] = $new;
+        update_post_meta($id, self::MOVE, array(
+            'from'  => $source,
+            'to'    => $target,
+            'file'  => wp_basename($file),
+            'names' => $renamed,
+        ));
+        return self::finish_move($id);
+    }
+
+    /**
+     * Carry out the planned move of an attachment's files, from wherever it stopped.
+     *
+     * @return bool False if a file could not be moved. All are then back in place.
+     */
+    private static function finish_move($id) {
+        $plan = get_post_meta($id, self::MOVE, true);
+        if (!is_array($plan)) {
+            return true;
         }
 
-        $new_file = $target . '/' . $renamed[wp_basename($file)];
+        // phpcs:disable WordPress.WP.AlternativeFunctions.rename_rename, WordPress.PHP.NoSilencedErrors.Discouraged -- Both paths are in the uploads directory; failure is handled.
+        foreach ($plan['names'] as $old => $new) {
+            if (!file_exists($plan['from'] . '/' . $old) || @rename($plan['from'] . '/' . $old, $plan['to'] . '/' . $new)) {
+                continue;
+            }
+            foreach ($plan['names'] as $back_to => $from) {
+                if (file_exists($plan['to'] . '/' . $from) && !file_exists($plan['from'] . '/' . $back_to)) {
+                    @rename($plan['to'] . '/' . $from, $plan['from'] . '/' . $back_to);
+                }
+            }
+            delete_post_meta($id, self::MOVE);
+            return false;
+        }
+        // phpcs:enable
+
+        $new_file = $plan['to'] . '/' . $plan['names'][$plan['file']];
         update_attached_file($id, $new_file);
 
         $metadata = wp_get_attachment_metadata($id, true);
@@ -309,18 +452,26 @@ class Wedding_Photo_Uploader_Media {
                 $metadata['file'] = _wp_relative_upload_path($new_file);
             }
             if (!empty($metadata['original_image'])) {
-                $metadata['original_image'] = $renamed[wp_basename($metadata['original_image'])];
+                $metadata['original_image'] = self::get_new_name($metadata['original_image'], $plan['names']);
+            }
+            if (!empty($metadata['sources'])) {
+                $metadata['sources'] = self::rename_sizes($metadata['sources'], $plan['names']);
             }
             if (!empty($metadata['sizes'])) {
-                $metadata['sizes'] = self::rename_sizes($metadata['sizes'], $renamed);
+                $metadata['sizes'] = self::rename_sizes($metadata['sizes'], $plan['names']);
             }
             wp_update_attachment_metadata($id, $metadata);
         }
         $backups = get_post_meta($id, '_wp_attachment_backup_sizes', true);
         if (is_array($backups)) {
-            update_post_meta($id, '_wp_attachment_backup_sizes', self::rename_sizes($backups, $renamed));
+            update_post_meta($id, '_wp_attachment_backup_sizes', self::rename_sizes($backups, $plan['names']));
         }
+        delete_post_meta($id, self::MOVE);
         return true;
+    }
+
+    private static function get_new_name($name, $renamed) {
+        return $renamed[wp_basename($name)] ?? $name;
     }
 
     /**
@@ -349,7 +500,10 @@ class Wedding_Photo_Uploader_Media {
     private static function rename_sizes($sizes, $renamed) {
         foreach ($sizes as $key => $size) {
             if (!empty($size['file'])) {
-                $sizes[$key]['file'] = $renamed[wp_basename($size['file'])];
+                $sizes[$key]['file'] = self::get_new_name($size['file'], $renamed);
+            }
+            if (!empty($size['sources'])) {
+                $sizes[$key]['sources'] = self::rename_sizes($size['sources'], $renamed);
             }
         }
         return $sizes;

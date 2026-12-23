@@ -132,7 +132,8 @@ $wedding_photo_uploader_items  = $wpdb->get_results($wpdb->prepare(
                                 <td>
                                     <?php
                                     foreach (array('approve' => __('Approve', 'wedding-photo-uploader'), 'reject' => __('Reject', 'wedding-photo-uploader')) as $wedding_photo_uploader_action => $wedding_photo_uploader_label):
-                                        if ($wedding_photo_uploader_tab === ($wedding_photo_uploader_action === 'approve' ? 'approved' : 'rejected')) {
+                                        if ($wedding_photo_uploader_tab === ($wedding_photo_uploader_action === 'approve' ? 'approved' : 'rejected')
+                                            && ($wedding_photo_uploader_action === 'approve' || !Wedding_Photo_Uploader_Media::is_exposed($wedding_photo_uploader_item->image_id))) {
                                             continue;
                                         }
                                         $wedding_photo_uploader_link = add_query_arg(array(

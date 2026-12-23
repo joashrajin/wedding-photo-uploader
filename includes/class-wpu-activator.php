@@ -11,9 +11,14 @@ if (!defined('ABSPATH')) {
 
 class Wedding_Photo_Uploader_Activator {
     /**
-     * Set while an upgrade runs, so that other requests do not start it too.
+     * Held while an upgrade runs, so that other requests do not start it too.
      */
     const LOCK = 'wedding_photo_uploader_upgrading';
+
+    /**
+     * Set for an hour when files could not be moved. The upgrade then runs again.
+     */
+    const FAILED = 'wedding_photo_uploader_upgrade_failed';
 
     /**
      * Runs on activation.
@@ -26,9 +31,27 @@ class Wedding_Photo_Uploader_Activator {
      * Runs the installer when the stored version is behind the code.
      */
     public static function maybe_upgrade() {
-        if (get_option('wedding_photo_uploader_version') !== WEDDING_PHOTO_UPLOADER_VERSION && !get_transient(self::LOCK)) {
+        if (self::is_outdated() && !get_transient(self::FAILED)) {
             self::install();
         }
+    }
+
+    private static function is_outdated() {
+        return get_option('wedding_photo_uploader_version') !== WEDDING_PHOTO_UPLOADER_VERSION;
+    }
+
+    /**
+     * Whether another request is upgrading the plugin's data right now.
+     */
+    public static function is_upgrading() {
+        return self::is_outdated() && !get_transient(self::FAILED);
+    }
+
+    /**
+     * Whether the upgrade could not move all unapproved files out of public reach.
+     */
+    public static function has_failed() {
+        return self::is_outdated() && get_transient(self::FAILED);
     }
 
     /**
@@ -38,7 +61,10 @@ class Wedding_Photo_Uploader_Activator {
     private static function install() {
         global $wpdb;
 
-        set_transient(self::LOCK, 1, 5 * MINUTE_IN_SECONDS);
+        require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
+        if (!WP_Upgrader::create_lock(self::LOCK, 5 * MINUTE_IN_SECONDS)) {
+            return;
+        }
 
         // Releases before 1.4.0 stored their options under a shorter prefix.
         $previous = get_option('wedding_photo_uploader_version', get_option('wpu_version', ''));
@@ -61,6 +87,7 @@ class Wedding_Photo_Uploader_Activator {
             KEY file_type (file_type)
         ) $charset_collate;");
 
+        $complete = true;
         $defaults = array(
             'max_file_size'       => 200, // MB
             'video_max_size'      => 500, // MB
@@ -76,20 +103,27 @@ class Wedding_Photo_Uploader_Activator {
         }
 
         if (!$previous || version_compare($previous, '1.4.0', '<')) {
-            self::upgrade_to_1_4_0($defaults);
+            $complete = self::upgrade_to_1_4_0($defaults);
         }
 
         Wedding_Photo_Uploader_Media::protect_private_dir();
 
-        update_option('wedding_photo_uploader_version', WEDDING_PHOTO_UPLOADER_VERSION);
-        delete_option('wpu_settings');
-        delete_option('wpu_version');
-        delete_transient(self::LOCK);
+        if ($complete) {
+            update_option('wedding_photo_uploader_version', WEDDING_PHOTO_UPLOADER_VERSION);
+            delete_option('wpu_settings');
+            delete_option('wpu_version');
+            delete_transient(self::FAILED);
+        } else {
+            set_transient(self::FAILED, 1, HOUR_IN_SECONDS);
+        }
+        WP_Upgrader::release_lock(self::LOCK);
     }
 
     /**
      * Bring uploads from earlier versions in line: unapproved ones private and in the
      * protected directory, approved ones outside it.
+     *
+     * @return bool Whether all files are where they belong.
      */
     private static function upgrade_to_1_4_0($defaults) {
         global $wpdb;
@@ -102,7 +136,8 @@ class Wedding_Photo_Uploader_Activator {
         }
 
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- One-off upgrade of the plugin's own data.
-        $items = $wpdb->get_results("SELECT image_id, status FROM {$wpdb->prefix}wedding_photos");
+        $items    = $wpdb->get_results("SELECT id, image_id, status FROM {$wpdb->prefix}wedding_photos");
+        $complete = true;
 
         // Close all public listings first, which is quick, in case moving files is cut short.
         foreach ($items as $item) {
@@ -115,11 +150,17 @@ class Wedding_Photo_Uploader_Activator {
             if (get_post_type($item->image_id) !== 'attachment') {
                 continue;
             }
-            if ($item->status === 'approved') {
-                Wedding_Photo_Uploader_Media::make_public($item->image_id);
-            } else {
-                Wedding_Photo_Uploader_Media::hide($item->image_id);
+            update_option(self::LOCK . '.lock', time(), false); // Still at work.
+
+            // An action that began before the upgrade may have changed the status since.
+            $status = $wpdb->get_var($wpdb->prepare("SELECT status FROM {$wpdb->prefix}wedding_photos WHERE id = %d", $item->id));
+            if (!$status) {
+                continue; // Deleted meanwhile.
             }
+            $moved = $status === 'approved'
+                ? Wedding_Photo_Uploader_Media::make_public($item->image_id)
+                : Wedding_Photo_Uploader_Media::hide($item->image_id);
+            $complete = $complete && $moved;
         }
 
         // An early 1.3.0 stored a hash of each guest's IP address, which nothing uses now.
@@ -128,5 +169,6 @@ class Wedding_Photo_Uploader_Activator {
         }
         // phpcs:enable
         delete_post_meta_by_key('_wpu_guest_upload');
+        return $complete;
     }
 }
