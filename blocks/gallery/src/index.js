@@ -34,7 +34,7 @@ registerBlockType('wedding-photo-uploader/gallery', {
         } = attributes;
 
         // Get image sizes from localized data
-        const imageSizes = window.weddingPhotoUploaderGallery?.imageSizes || {
+        const imageSizes = window.aisleAlbumGallery?.imageSizes || {
             thumbnail: 'Thumbnail',
             medium: 'Medium',
             large: 'Large',
@@ -49,79 +49,79 @@ registerBlockType('wedding-photo-uploader/gallery', {
         return (
             <>
                 <InspectorControls>
-                    <PanelBody title={__('Gallery Settings', 'wedding-photo-uploader')}>
+                    <PanelBody title={__('Gallery Settings', 'aisle-album')}>
                         <RangeControl
-                            label={__('Columns', 'wedding-photo-uploader')}
+                            label={__('Columns', 'aisle-album')}
                             value={columns}
                             onChange={(value) => setAttributes({ columns: value })}
                             min={1}
                             max={6}
                         />
                         <RangeControl
-                            label={__('Gutter (px)', 'wedding-photo-uploader')}
+                            label={__('Gutter (px)', 'aisle-album')}
                             value={gutter}
                             onChange={(value) => setAttributes({ gutter: value })}
                             min={0}
                             max={50}
                         />
                         <SelectControl
-                            label={__('Image Size', 'wedding-photo-uploader')}
+                            label={__('Image Size', 'aisle-album')}
                             value={imageSize}
                             options={imageSizeOptions}
                             onChange={(value) => setAttributes({ imageSize: value })}
                         />
                         <SelectControl
-                            label={__('Media to Show', 'wedding-photo-uploader')}
+                            label={__('Media to Show', 'aisle-album')}
                             value={filterType}
                             options={[
-                                { value: 'both', label: __('Photos and videos', 'wedding-photo-uploader') },
-                                { value: 'photo', label: __('Photos only', 'wedding-photo-uploader') },
-                                { value: 'video', label: __('Videos only', 'wedding-photo-uploader') }
+                                { value: 'both', label: __('Photos and videos', 'aisle-album') },
+                                { value: 'photo', label: __('Photos only', 'aisle-album') },
+                                { value: 'video', label: __('Videos only', 'aisle-album') }
                             ]}
                             onChange={(value) => setAttributes({ filterType: value })}
                         />
                         <SelectControl
-                            label={__('Sort By', 'wedding-photo-uploader')}
+                            label={__('Sort By', 'aisle-album')}
                             value={sortBy}
                             options={[
-                                { value: 'date_desc', label: __('Newest first', 'wedding-photo-uploader') },
-                                { value: 'date_asc', label: __('Oldest first', 'wedding-photo-uploader') },
-                                { value: 'name_asc', label: __('Uploader name (A–Z)', 'wedding-photo-uploader') },
-                                { value: 'name_desc', label: __('Uploader name (Z–A)', 'wedding-photo-uploader') },
-                                { value: 'filename_asc', label: __('File name (A–Z)', 'wedding-photo-uploader') },
-                                { value: 'filename_desc', label: __('File name (Z–A)', 'wedding-photo-uploader') }
+                                { value: 'date_desc', label: __('Newest first', 'aisle-album') },
+                                { value: 'date_asc', label: __('Oldest first', 'aisle-album') },
+                                { value: 'name_asc', label: __('Uploader name (A–Z)', 'aisle-album') },
+                                { value: 'name_desc', label: __('Uploader name (Z–A)', 'aisle-album') },
+                                { value: 'filename_asc', label: __('File name (A–Z)', 'aisle-album') },
+                                { value: 'filename_desc', label: __('File name (Z–A)', 'aisle-album') }
                             ]}
                             onChange={(value) => setAttributes({ sortBy: value })}
                         />
                         <ToggleControl
-                            label={__('Show Filter Buttons', 'wedding-photo-uploader')}
+                            label={__('Show Filter Buttons', 'aisle-album')}
                             checked={showFilters}
                             onChange={(value) => setAttributes({ showFilters: value })}
                         />
                         <ToggleControl
-                            label={__('Show Uploader Info', 'wedding-photo-uploader')}
+                            label={__('Show Uploader Info', 'aisle-album')}
                             checked={showUploaderInfo}
                             onChange={(value) => setAttributes({ showUploaderInfo: value })}
                         />
                     </PanelBody>
                     <PanelColorSettings
-                        title={__('Colors', 'wedding-photo-uploader')}
+                        title={__('Colors', 'aisle-album')}
                         colorSettings={[
                             {
                                 value: backgroundColor,
                                 onChange: (value) => setAttributes({ backgroundColor: value }),
-                                label: __('Background', 'wedding-photo-uploader')
+                                label: __('Background', 'aisle-album')
                             },
                             {
                                 value: textColor,
                                 onChange: (value) => setAttributes({ textColor: value }),
-                                label: __('Caption text', 'wedding-photo-uploader')
+                                label: __('Caption text', 'aisle-album')
                             }
                         ]}
                     />
-                    <PanelBody title={__('Style Settings', 'wedding-photo-uploader')}>
+                    <PanelBody title={__('Style Settings', 'aisle-album')}>
                         <RangeControl
-                            label={__('Caption Font Size (px)', 'wedding-photo-uploader')}
+                            label={__('Caption Font Size (px)', 'aisle-album')}
                             value={fontSize}
                             initialPosition={13}
                             allowReset
@@ -130,7 +130,7 @@ registerBlockType('wedding-photo-uploader/gallery', {
                             max={24}
                         />
                         <RangeControl
-                            label={__('Border Radius (px)', 'wedding-photo-uploader')}
+                            label={__('Border Radius (px)', 'aisle-album')}
                             value={borderRadius}
                             initialPosition={10}
                             allowReset
@@ -156,15 +156,15 @@ registerBlockType('wedding-photo-uploader/gallery', {
                                     <div className="gallery-image"></div>
                                     {showUploaderInfo && (
                                         <div className="photo-meta">
-                                            <div className="uploader-name">{__('Guest name', 'wedding-photo-uploader')}</div>
-                                            <div className="upload-date">{__('Upload date', 'wedding-photo-uploader')}</div>
+                                            <div className="uploader-name">{__('Guest name', 'aisle-album')}</div>
+                                            <div className="upload-date">{__('Upload date', 'aisle-album')}</div>
                                         </div>
                                     )}
                                 </div>
                             ))}
                         </div>
                         <p className="wedding-gallery-note">
-                            {__('This is a preview. The actual gallery will display approved photos from your wedding guests.', 'wedding-photo-uploader')}
+                            {__('This is a preview. The actual gallery will display approved photos from your wedding guests.', 'aisle-album')}
                         </p>
                     </div>
                 </div>

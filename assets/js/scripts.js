@@ -5,7 +5,7 @@ jQuery(document).ready(function($) {
     const fileInput = $('#photo_upload');
     const dragDropArea = $('.drag-drop-area');
     const dragDropMessage = $('.drag-drop-message');
-    const limits = window.weddingPhotoUploader;
+    const limits = window.aisleAlbum;
     const buttonText = submitButton.text();
 
     // Escape a string for safe insertion into HTML (prevents DOM-based XSS from
@@ -128,11 +128,11 @@ jQuery(document).ready(function($) {
     function uploadFile(file, uploaderName, fileIndex, totalFiles) {
         return new Promise((resolve, reject) => {
             const formData = new FormData();
-            formData.append('action', 'wedding_photo_uploader_upload');
-            formData.append('wedding_photo_uploader_nonce', form.find('[name="wedding_photo_uploader_nonce"]').val());
+            formData.append('action', 'aisle_album_upload');
+            formData.append('aisle_album_nonce', form.find('[name="aisle_album_nonce"]').val());
             formData.append('uploader_name', uploaderName);
             // The access code, if the form asks for one, and a field only spam fills in.
-            form.find('[name="wedding_photo_uploader_code"], [name="wedding_photo_uploader_extra"]').each(function() {
+            form.find('[name="aisle_album_code"], [name="aisle_album_extra"]').each(function() {
                 formData.append(this.name, this.value);
             });
             formData.append('photo_upload[]', file);

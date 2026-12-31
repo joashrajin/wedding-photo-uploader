@@ -2,14 +2,20 @@
 /**
  * The gallery block: shows approved photos and videos.
  *
- * @package Wedding_Photo_Uploader
+ * @package Aisle_Album
  */
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
-class Wedding_Photo_Uploader_Gallery {
+class Aisle_Album_Gallery {
+    /**
+     * Names WordPress gives the script and stylesheet listed in blocks/gallery/block.json.
+     */
+    const EDITOR_SCRIPT = 'wedding-photo-uploader-gallery-editor-script';
+    const STYLE         = 'wedding-photo-uploader-gallery-style';
+
     public function __construct() {
         add_action('init', array($this, 'register_block'));
         add_action('enqueue_block_editor_assets', array($this, 'add_editor_data'));
@@ -21,12 +27,12 @@ class Wedding_Photo_Uploader_Gallery {
      */
     public function register_block() {
         // Bundled locally: https://github.com/andreknieriem/simplelightbox
-        wp_register_style('wedding-photo-uploader-lightbox', WEDDING_PHOTO_UPLOADER_URL . 'assets/css/simple-lightbox.min.css', array(), '2.14.3');
-        wp_register_script('wedding-photo-uploader-lightbox', WEDDING_PHOTO_UPLOADER_URL . 'assets/js/simple-lightbox.min.js', array(), '2.14.3', true);
+        wp_register_style('aisle-album-lightbox', AISLE_ALBUM_URL . 'assets/css/simple-lightbox.min.css', array(), '2.14.3');
+        wp_register_script('aisle-album-lightbox', AISLE_ALBUM_URL . 'assets/js/simple-lightbox.min.js', array(), '2.14.3', true);
 
-        wp_register_script('wedding-photo-uploader-gallery-view', WEDDING_PHOTO_UPLOADER_URL . 'assets/js/gallery.js', array('jquery', 'wedding-photo-uploader-lightbox'), WEDDING_PHOTO_UPLOADER_VERSION, true);
+        wp_register_script('aisle-album-gallery-view', AISLE_ALBUM_URL . 'assets/js/gallery.js', array('jquery', 'aisle-album-lightbox'), AISLE_ALBUM_VERSION, true);
 
-        register_block_type(WEDDING_PHOTO_UPLOADER_DIR . 'blocks/gallery', array(
+        register_block_type(AISLE_ALBUM_DIR . 'blocks/gallery', array(
             'render_callback' => array($this, 'render_block'),
         ));
     }
@@ -42,8 +48,8 @@ class Wedding_Photo_Uploader_Gallery {
         $sizes['full'] = 'full';
 
         wp_localize_script(
-            generate_block_asset_handle('wedding-photo-uploader/gallery', 'editorScript'),
-            'weddingPhotoUploaderGallery',
+            self::EDITOR_SCRIPT,
+            'aisleAlbumGallery',
             array('imageSizes' => $sizes)
         );
     }
@@ -60,9 +66,9 @@ class Wedding_Photo_Uploader_Gallery {
 
     private function enqueue_styles() {
         wp_enqueue_style('dashicons');
-        wp_enqueue_style('wedding-photo-uploader-lightbox');
+        wp_enqueue_style('aisle-album-lightbox');
         // The block's own stylesheet; WordPress adds it by itself in most places.
-        wp_enqueue_style(generate_block_asset_handle('wedding-photo-uploader/gallery', 'style'));
+        wp_enqueue_style(self::STYLE);
     }
 
     /**
@@ -75,10 +81,10 @@ class Wedding_Photo_Uploader_Gallery {
         $this->enqueue_styles();
 
         if (!$items) {
-            return '<p class="no-items">' . esc_html__('No approved items yet.', 'wedding-photo-uploader') . '</p>';
+            return '<p class="no-items wedding-gallery-empty">' . esc_html__('No approved items yet.', 'aisle-album') . '</p>';
         }
 
-        wp_enqueue_script('wedding-photo-uploader-gallery-view');
+        wp_enqueue_script('aisle-album-gallery-view');
 
         $styles = array(
             '--columns: ' . $attributes['columns'],
@@ -108,9 +114,9 @@ class Wedding_Photo_Uploader_Gallery {
         <div <?php echo $wrapper; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Core escapes these attributes. ?>>
             <?php if ($attributes['showFilters']): ?>
                 <div class="gallery-filters">
-                    <button type="button" class="filter-btn active" data-filter="all" aria-pressed="true"><?php esc_html_e('All', 'wedding-photo-uploader'); ?></button>
-                    <button type="button" class="filter-btn" data-filter="photo" aria-pressed="false"><?php esc_html_e('Photos', 'wedding-photo-uploader'); ?></button>
-                    <button type="button" class="filter-btn" data-filter="video" aria-pressed="false"><?php esc_html_e('Videos', 'wedding-photo-uploader'); ?></button>
+                    <button type="button" class="filter-btn active" data-filter="all" aria-pressed="true"><?php esc_html_e('All', 'aisle-album'); ?></button>
+                    <button type="button" class="filter-btn" data-filter="photo" aria-pressed="false"><?php esc_html_e('Photos', 'aisle-album'); ?></button>
+                    <button type="button" class="filter-btn" data-filter="video" aria-pressed="false"><?php esc_html_e('Videos', 'aisle-album'); ?></button>
                 </div>
             <?php endif; ?>
 
@@ -138,9 +144,9 @@ class Wedding_Photo_Uploader_Gallery {
         }
         if ($attributes['showUploaderInfo']) {
             /* translators: %s: Uploader's name */
-            $caption = sprintf(__('Photo by %s', 'wedding-photo-uploader'), $item->uploader_name);
+            $caption = sprintf(__('Photo by %s', 'aisle-album'), $item->uploader_name);
         } else {
-            $caption = __('Wedding photo', 'wedding-photo-uploader');
+            $caption = __('Wedding photo', 'aisle-album');
         }
         ?>
         <div class="gallery-item photo-item" data-type="photo">
@@ -164,9 +170,9 @@ class Wedding_Photo_Uploader_Gallery {
         }
         if ($attributes['showUploaderInfo']) {
             /* translators: %s: Uploader's name */
-            $caption = sprintf(__('Video by %s', 'wedding-photo-uploader'), $item->uploader_name);
+            $caption = sprintf(__('Video by %s', 'aisle-album'), $item->uploader_name);
         } else {
-            $caption = __('Wedding video', 'wedding-photo-uploader');
+            $caption = __('Wedding video', 'aisle-album');
         }
         ?>
         <div class="gallery-item video-item" data-type="video">
@@ -250,7 +256,7 @@ class Wedding_Photo_Uploader_Gallery {
         global $wpdb;
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table; approvals must show at once.
-        $items = $wpdb->get_results("SELECT id, image_id, uploader_name, filename, date_uploaded, file_type FROM {$wpdb->prefix}wedding_photos WHERE status = 'approved'");
+        $items = $wpdb->get_results("SELECT id, image_id, uploader_name, filename, date_uploaded, file_type FROM {$wpdb->prefix}aisle_album_uploads WHERE status = 'approved'");
 
         if ($type !== 'both') {
             $items = array_filter($items, function ($item) use ($type) {
@@ -270,6 +276,9 @@ class Wedding_Photo_Uploader_Gallery {
         // Load all attachments in one query instead of one per item.
         _prime_post_caches(array_map('intval', wp_list_pluck($items, 'image_id')), false, true);
 
-        return $items;
+        // An item that is being rejected right now already has its new, private address.
+        return array_filter($items, function ($item) {
+            return !get_post_meta($item->image_id, Aisle_Album_Media::UNAPPROVED, true);
+        });
     }
 }
