@@ -2,11 +2,34 @@ jQuery(document).ready(function($) {
     const form = $('#wedding-photo-form');
     const submitButton = $('#submit-photos');
     const messagesDiv = $('#upload-messages');
+    const selectionStatus = $('#wpu-file-selection-status');
     const fileInput = $('#photo_upload');
     const dragDropArea = $('.drag-drop-area');
     const dragDropMessage = $('.drag-drop-message');
     const limits = window.aisleAlbum;
     const buttonText = submitButton.text();
+    let selectionStatusTimer = null;
+
+    function announceFileSelection(message) {
+        if (selectionStatusTimer) {
+            clearTimeout(selectionStatusTimer);
+            selectionStatusTimer = null;
+        }
+        if (!message) {
+            selectionStatus.text('');
+            return;
+        }
+        // Briefly clear identical messages so screen readers re-announce repeated counts.
+        if (selectionStatus.text() === message) {
+            selectionStatus.text('');
+            selectionStatusTimer = setTimeout(function() {
+                selectionStatus.text(message);
+                selectionStatusTimer = null;
+            }, 50);
+            return;
+        }
+        selectionStatus.text(message);
+    }
 
     // Escape a string for safe insertion into HTML (prevents DOM-based XSS from
     // attacker-controlled values such as File.name).
@@ -66,8 +89,10 @@ jQuery(document).ready(function($) {
                     <button type="button" class="clear-files">Clear Selection</button>
                 </div>
             `);
+            announceFileSelection(files.length === 1 ? '1 file selected.' : `${files.length} files selected.`);
         } else {
             dragDropMessage.show();
+            announceFileSelection('');
         }
 
         // Add clear button functionality
@@ -75,6 +100,8 @@ jQuery(document).ready(function($) {
             fileInput.val('');
             $('.selected-files').remove();
             dragDropMessage.show();
+            announceFileSelection('Selected files cleared.');
+            fileInput.trigger('focus');
         });
     }
 

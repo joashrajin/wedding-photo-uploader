@@ -242,6 +242,21 @@
     color: #5b5b66;
 }
 
+.wpu-required-note,
+.wpu-field-hint {
+    font-size: 0.9em;
+    color: #5b5b66;
+}
+
+.wpu-required-note {
+    margin: 0 0 16px;
+}
+
+.wpu-field-hint {
+    margin: 8px 0 0;
+    line-height: 1.45;
+}
+
 .wedding-photo-uploader .form-group {
     margin-bottom: 20px;
 }
@@ -381,8 +396,9 @@
     overflow-wrap: anywhere;
 }
 
-/* A field only automated spam fills in. */
-.wedding-photo-uploader .wpu-extra-field {
+/* A field only automated spam fills in, and screen-reader-only live regions. */
+.wedding-photo-uploader .wpu-extra-field,
+.wpu-sr-only {
     position: absolute;
     width: 1px;
     height: 1px;
