@@ -1,7 +1,4 @@
 /* Moderation screen. Loaded only on the plugin's own admin pages. */
-.nav-tab-wrapper {
-    margin-bottom: 20px;
-}
 
 .nav-tab .count {
     display: inline-block;
@@ -62,17 +59,6 @@
     color: #fff;
 }
 
-
-.status-pending {
-    color: #f0ad4e;
-}
-.status-approved {
-    color: #5cb85c;
-}
-.status-rejected {
-    color: #d9534f;
-}
-
 .wpu-thumbnail-preview {
     cursor: pointer;
     display: block;
@@ -85,6 +71,9 @@
     width: 100px;
     height: 100px;
     object-fit: cover;
+    border-radius: 6px;
+    border: 1px solid #e0e0e6;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 
 .wpu-thumbnail-preview:hover {
@@ -102,6 +91,8 @@
 
 .bulkactions select {
     margin-right: 8px;
+    border-radius: 6px;
+    min-height: 32px;
 }
 
 .check-column {
@@ -110,15 +101,6 @@
 }
 
 .check-column input[type="checkbox"] {
-    margin: 0;
-}
-
-.column-cb {
-    width: 2.2em;
-    text-align: center;
-}
-
-.column-cb input[type="checkbox"] {
     margin: 0;
 }
 
@@ -148,15 +130,7 @@
     background: #f0f6fc;
 }
 
-/* Thumbnails / video previews */
-.wpu-thumbnail-preview img,
-.wpu-video-preview video {
-    border-radius: 6px;
-    border: 1px solid #e0e0e6;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
-}
-
-/* Status as pill badges (overrides the colour-only rules above). */
+/* Status as pill badges */
 .status-pending,
 .status-approved,
 .status-rejected {
@@ -192,11 +166,6 @@
 /* Bulk-actions toolbar spacing */
 .tablenav.top {
     margin-bottom: 12px;
-}
-
-.bulkactions select {
-    border-radius: 6px;
-    min-height: 32px;
 }
 
 /* Action buttons: even spacing in the Actions column */
