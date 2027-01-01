@@ -74,15 +74,60 @@ jQuery(function($) {
         }
     });
 
+    const filterStrings = Object.assign({
+        showingOne: 'Showing 1 item.',
+        showingMany: 'Showing %d items.',
+        noItems: 'No matching items in this gallery.'
+    }, window.aisleAlbumGalleryView && window.aisleAlbumGalleryView.strings);
+
+    function formatFilterStatus(count) {
+        if (count === 0) {
+            return filterStrings.noItems;
+        }
+        if (count === 1) {
+            return filterStrings.showingOne;
+        }
+        return filterStrings.showingMany.replace('%d', String(count));
+    }
+
+    function announceFilterStatus(gallery, message) {
+        const status = gallery.find('.gallery-filter-status');
+        if (!status.length) {
+            return;
+        }
+        const pendingTimer = status.data('statusTimer');
+        if (pendingTimer) {
+            clearTimeout(pendingTimer);
+            status.removeData('statusTimer');
+        }
+        if (status.text() === message) {
+            status.text('');
+            const timer = setTimeout(() => {
+                status.text(message);
+                status.removeData('statusTimer');
+            }, 0);
+            status.data('statusTimer', timer);
+        } else {
+            status.text(message);
+        }
+    }
+
     $('.wedding-gallery-container').on('click', '.filter-btn', function() {
         const type = this.dataset.filter;
         const gallery = $(this).closest('.wedding-gallery-container');
 
         gallery.find('.filter-btn').removeClass('active').attr('aria-pressed', 'false');
         $(this).addClass('active').attr('aria-pressed', 'true');
+        let visibleCount = 0;
         gallery.find('.gallery-item').each(function() {
-            this.hidden = type !== 'all' && this.dataset.type !== type;
+            const isHidden = type !== 'all' && this.dataset.type !== type;
+            this.hidden = isHidden;
+            if (!isHidden) {
+                visibleCount++;
+            }
         });
+        gallery.find('.gallery-empty-state').prop('hidden', visibleCount > 0);
+        announceFilterStatus(gallery, formatFilterStatus(visibleCount));
         startLightboxes();
     });
 });
