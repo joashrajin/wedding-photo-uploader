@@ -191,7 +191,7 @@ class Aisle_Album_Activator {
             'max_files'           => 200, // Per uploader name.
             'global_max_uploads'  => 0,   // No limit.
             'access_code_enabled' => false,
-            'allowed_types'       => array('jpg', 'jpeg', 'png', 'gif', 'webp', 'heif', 'heic', 'mp4', 'mov', 'avi', 'mkv', 'webm'),
+            'allowed_types'       => array('jpg', 'jpeg', 'png', 'gif', 'webp', 'heif', 'heic', 'mp4', 'webm', 'mov'),
             'notification_email'  => get_option('admin_email'),
         );
 
