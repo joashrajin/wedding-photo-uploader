@@ -49,11 +49,13 @@ location ^~ /wp-content/uploads/aisle-album/private/ {
 ## Installation
 
 ### From a release zip
+
 1. Build or download `aisle-album-<version>.zip`.
 2. In WordPress: **Plugins → Add New → Upload Plugin**, choose the zip, and **Activate**.
 3. Add the **Wedding Media Uploader** block to a page for guests, and the **Wedding Media Gallery** block where approved media should appear.
 
 ### Moving from Wedding Photo Uploader
+
 This plugin was called Wedding Photo Uploader before version 1.5.0. WordPress sees Aisle Album
 as a different plugin, so it does not update the old one. Instead, it takes over its data:
 
@@ -73,17 +75,32 @@ classes keep their names, so existing pages and styles keep working. If your own
 `wedding_photo_uploader_*` filters, rename them to `aisle_album_*`.
 
 ### From source
+
 ```bash
-npm install      # install build dependencies
-npm run build    # build the block bundles into blocks/*/build
-./create-zip.sh  # produce aisle-album-<version>.zip
+npm install              # install Node dependencies and Git pre-commit hooks
+composer install         # install PHPCS and WordPress Coding Standards
+npm run build            # build the block bundles into blocks/*/build
+./create-zip.sh          # produce aisle-album-<version>.zip
 ```
+
+Run local code quality checks before committing:
+
+```bash
+composer run lint:php    # check PHP files against WordPress-Extra
+composer run format:php  # auto-fix PHPCS formatting issues
+npm run lint:css         # lint CSS and SCSS files
+npm run lint:md:docs     # lint Markdown documentation
+npm run lint:pkg-json    # lint package.json metadata
+npm run format:check     # verify JS/JSON formatting with WordPress Prettier
+npm run format           # format JS/JSON files with WordPress Prettier
+```
+
 `create-zip.sh` reads the version straight from the plugin header, so it always
 matches `aisle-album.php`.
 
 ## Project layout
 
-```
+```text
 aisle-album.php              Plugin bootstrap (header, constants, hooks)
 uninstall.php                Cleanup on uninstall
 includes/                    PHP classes (upload form, gallery, admin, activator)

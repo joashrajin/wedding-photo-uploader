@@ -1,0 +1,4 @@
+blocks/*/build/**
+vendor/**
+node_modules/**
+assets/css/simple-lightbox.min.css

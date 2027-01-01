@@ -1,84 +1,74 @@
 {
-  "$schema": "https://schemas.wp.org/trunk/block.json",
-  "apiVersion": 3,
-  "name": "wedding-photo-uploader/gallery",
-  "version": "1.5.0",
-  "title": "Wedding Media Gallery",
-  "category": "media",
-  "icon": "format-gallery",
-  "keywords": [
-    "aisle album",
-    "guest photos"
-  ],
-  "description": "Display approved wedding photos and videos in a beautiful gallery layout",
-  "supports": {
-    "html": false,
-    "align": [
-      "wide",
-      "full"
-    ],
-    "spacing": {
-      "margin": true,
-      "padding": true
-    }
-  },
-  "attributes": {
-    "columns": {
-      "type": "number",
-      "default": 3
-    },
-    "gutter": {
-      "type": "number",
-      "default": 20
-    },
-    "imageSize": {
-      "type": "string",
-      "default": "medium"
-    },
-    "showUploaderInfo": {
-      "type": "boolean",
-      "default": true
-    },
-    "backgroundColor": {
-      "type": "string"
-    },
-    "textColor": {
-      "type": "string"
-    },
-    "fontSize": {
-      "type": "number"
-    },
-    "borderRadius": {
-      "type": "number"
-    },
-    "filterType": {
-      "type": "string",
-      "enum": [
-        "both",
-        "photo",
-        "video"
-      ],
-      "default": "both"
-    },
-    "sortBy": {
-      "type": "string",
-      "enum": [
-        "date_desc",
-        "date_asc",
-        "name_asc",
-        "name_desc",
-        "filename_asc",
-        "filename_desc"
-      ],
-      "default": "date_desc"
-    },
-    "showFilters": {
-      "type": "boolean",
-      "default": true
-    }
-  },
-  "textdomain": "aisle-album",
-  "editorScript": "file:./build/index.js",
-  "editorStyle": "file:./build/index.css",
-  "style": "file:./build/style-index.css"
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "wedding-photo-uploader/gallery",
+	"version": "1.5.0",
+	"title": "Wedding Media Gallery",
+	"category": "media",
+	"icon": "format-gallery",
+	"keywords": [ "aisle album", "guest photos" ],
+	"description": "Display approved wedding photos and videos in a beautiful gallery layout",
+	"supports": {
+		"html": false,
+		"align": [ "wide", "full" ],
+		"spacing": {
+			"margin": true,
+			"padding": true
+		}
+	},
+	"attributes": {
+		"columns": {
+			"type": "number",
+			"default": 3
+		},
+		"gutter": {
+			"type": "number",
+			"default": 20
+		},
+		"imageSize": {
+			"type": "string",
+			"default": "medium"
+		},
+		"showUploaderInfo": {
+			"type": "boolean",
+			"default": true
+		},
+		"backgroundColor": {
+			"type": "string"
+		},
+		"textColor": {
+			"type": "string"
+		},
+		"fontSize": {
+			"type": "number"
+		},
+		"borderRadius": {
+			"type": "number"
+		},
+		"filterType": {
+			"type": "string",
+			"enum": [ "both", "photo", "video" ],
+			"default": "both"
+		},
+		"sortBy": {
+			"type": "string",
+			"enum": [
+				"date_desc",
+				"date_asc",
+				"name_asc",
+				"name_desc",
+				"filename_asc",
+				"filename_desc"
+			],
+			"default": "date_desc"
+		},
+		"showFilters": {
+			"type": "boolean",
+			"default": true
+		}
+	},
+	"textdomain": "aisle-album",
+	"editorScript": "file:./build/index.js",
+	"editorStyle": "file:./build/index.css",
+	"style": "file:./build/style-index.css"
 }

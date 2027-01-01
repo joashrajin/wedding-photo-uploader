@@ -1,0 +1,23 @@
+{
+	"name": "joashrajin/aisle-album",
+	"description": "WordPress plugin for wedding photo and video uploads with gallery display",
+	"type": "wordpress-plugin",
+	"license": "GPL-2.0-or-later",
+	"require": {
+		"php": ">=7.4"
+	},
+	"require-dev": {
+		"dealerdirect/phpcodesniffer-composer-installer": "^1.0",
+		"wp-coding-standards/wpcs": "^3.1"
+	},
+	"config": {
+		"allow-plugins": {
+			"dealerdirect/phpcodesniffer-composer-installer": true
+		},
+		"sort-packages": true
+	},
+	"scripts": {
+		"lint:php": "phpcs",
+		"format:php": "phpcbf"
+	}
+}

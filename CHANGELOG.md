@@ -1,6 +1,7 @@
 # Aisle Album - Changelog
 
 ## Version 1.5.0 (Current)
+
 **Release Date:** 2026-12-28
 **New name, and changes from the WordPress.org review**
 
@@ -50,6 +51,7 @@
 ---
 
 ## Version 1.4.0
+
 **Release Date:** 2026-12-23
 **Privacy, abuse limits, bug fixes and WordPress.org review readiness**
 
@@ -57,6 +59,7 @@ There was no public 1.3.0. Two versions of it were in development; this release
 combines them.
 
 ### Security and privacy
+
 - Pending and rejected uploads are now private attachments with random file names in
   `uploads/wedding-photos/`, which Apache is told not to serve (see the readme for a rule
   for Nginx). Before, they were public attachments: the REST API (`/wp-json/wp/v2/media`)
@@ -79,6 +82,7 @@ combines them.
 - Suggested text for the site's privacy policy.
 
 ### New
+
 - Optional event access code, stored as a hash. Wrong guesses are limited.
 - Optional limit on the number of files from all guests together.
 - Limits per connection and hour (3,000) and day (10,000), besides the one per minute (200).
@@ -90,6 +94,7 @@ combines them.
 - Gallery block settings for media type, sort order and filter buttons.
 
 ### Fixed
+
 - Bulk "Delete" removed only the list entry. The file, its thumbnails and the Media
   Library entry stayed online. They are now deleted. Items deleted with an older version
   may still be in the Media Library, so check there.
@@ -112,6 +117,7 @@ combines them.
 - Uninstalling no longer edits the list of active plugins, and cleans up every site of a network.
 
 ### Changed
+
 - All PHP names, options and filters use the prefix `wedding_photo_uploader_` instead of
   `wpu_` (WordPress.org requires more than three letters). Settings are migrated.
   **Custom code using the `wpu_*` filters must be updated:** replace the prefix.
@@ -120,6 +126,7 @@ combines them.
 ---
 
 ## Version 1.2.0
+
 **Release Date:** 2026-06-17
 **Feature: Email Notifications**
 
@@ -127,6 +134,7 @@ Implements the email-notification feature that earlier versions advertised but
 never actually sent.
 
 ### ✨ New
+
 - **Upload notifications:** when a guest uploads new media, the plugin now emails
   the site admin (the *Notification Email* setting, defaulting to the site admin
   address) so they know there's content awaiting moderation — including a count of
@@ -138,6 +146,7 @@ never actually sent.
   `wpu_notification_message`.
 
 ### 📝 Docs
+
 - Corrected the feature wording: the notification goes to the **site admin on new
   upload for review** (the form does not collect guest emails), not "for approved
   content."
@@ -145,6 +154,7 @@ never actually sent.
 ---
 
 ## Version 1.1.8
+
 **Release Date:** 2026-06-17
 **Maintenance & Cleanup Release**
 
@@ -153,6 +163,7 @@ couple of real rendering/correctness bugs, and improved accessibility. No change
 to the normal upload/moderation flow — safe drop-in update.
 
 ### 🧹 Cleanup / dead code
+
 - Deleted the unused legacy `includes/frontend-form.php`, the stale
   `assets/js/admin.js` (enqueued on admin but targeting front-end selectors), and
   unused helpers (`WPU_i18n::get_js_translations()`, `wpu_check_heif_support()`).
@@ -161,6 +172,7 @@ to the normal upload/moderation flow — safe drop-in update.
 - Removed the superseded `src/gallery/` dev scaffold from the working tree.
 
 ### 🐛 Fixes
+
 - **Block styling:** fixed a double CSS-unit bug (`padding: 20pxpx`) so the
   uploader block's padding/border-radius render correctly.
 - **Dates:** gallery upload dates now use `date_i18n()` (site timezone + locale).
@@ -169,12 +181,14 @@ to the normal upload/moderation flow — safe drop-in update.
 - **Queries:** dropped an unused `wp_posts` JOIN from the gallery and admin queries.
 
 ### ♿ Accessibility
+
 - Upload status region announced to screen readers (`role="status"`, `aria-live`).
 - Decorative icons marked `aria-hidden`; attribution/play overlays now reveal on
   keyboard focus and touch devices (not hover-only).
 - Added a `<noscript>` notice to the upload form.
 
 ### 🧰 Housekeeping
+
 - Replaced the placeholder `Plugin URI` with the GitHub repository URL.
 
 > Not addressed here (tracked for a future release): the "email notifications"
@@ -184,6 +198,7 @@ to the normal upload/moderation flow — safe drop-in update.
 ---
 
 ## Version 1.1.7
+
 **Release Date:** 2026-06-17
 **Security & WordPress.org Compliance Release**
 
@@ -193,6 +208,7 @@ were found; the items below address the confirmed medium/low findings and
 WordPress.org plugin-directory compliance.
 
 ### 🔐 Security Fixes
+
 - **Anonymous upload abuse (DoS):** Added a per-IP rate limit, a per-request
   file-count cap, and per-uploader quota enforcement on the
   `wp_ajax_nopriv_wpu_upload_photos` endpoint. The quota helper
@@ -206,6 +222,7 @@ WordPress.org plugin-directory compliance.
   list and the "file too large" error message.
 
 ### 🛡️ WordPress.org Compliance
+
 - **Local assets:** Bundled the SimpleLightbox library locally (was loaded from
   `cdnjs.cloudflare.com`), satisfying the "no remote assets" guideline and
   removing a visitor-IP leak / CDN-availability dependency.
@@ -217,6 +234,7 @@ WordPress.org plugin-directory compliance.
   of replacing the entire map site-wide.
 
 ### 🧹 Code Quality
+
 - **Consolidated admin action handlers:** Removed the duplicate single-item
   approve/reject/delete handler in `admin-interface.php`. It was dead/shadowed
   code (the `admin_init` handler in `class-wpu-admin.php` runs and redirects
@@ -228,6 +246,7 @@ WordPress.org plugin-directory compliance.
 ---
 
 ## Version 1.1.6
+
 **Release Date:** 2025-07-09
 **Production Release**
 
@@ -243,7 +262,9 @@ tag/commit for 1.1.6.
 > them here.
 
 ### Feature set at 1.1.6
+
 The shipping plugin provides:
+
 - Photo and video upload with size and type restrictions (incl. HEIF/HEIC)
 - Admin moderation interface for both photos and videos
 - Gallery display with filtering (photos / videos / both) and sorting
@@ -256,10 +277,12 @@ The shipping plugin provides:
 ---
 
 ## Version 1.0.8
+
 **Release Date:** [Current Date]
 **Terminology & Bug Fix Release**
 
 ### 🎨 User Interface Improvements
+
 - **Completed:** Final terminology consistency - all remaining "photo" references updated to "media"
 - **Enhanced:** Upload success messages now display "Successfully uploaded X media file(s)!"
 - **Improved:** Validation messages consistently use "file" instead of "photo"
@@ -267,12 +290,14 @@ The shipping plugin provides:
 - **Standardized:** JavaScript translations for consistent terminology
 
 ### 🐛 Bug Fixes
+
 - **Fixed:** Admin interface redirect issue - approve/reject buttons now properly redirect back to correct tab
 - **Enhanced:** Individual action handling - single-item approve/reject now works correctly
 - **Improved:** Tab navigation - both bulk actions and individual actions maintain proper tab state
 - **Corrected:** GET/POST parameter handling for individual admin actions
 
 ### 🔧 Technical Enhancements
+
 - **Better:** Admin navigation with proper nonce handling
 - **Enhanced:** Tab parameter passing for correct redirection
 - **Improved:** Individual action link generation with tab context
@@ -281,10 +306,12 @@ The shipping plugin provides:
 ---
 
 ## Version 1.0.7
+
 **Release Date:** Previous Version
 **Security & UX Enhancement Release**
 
 ### 🔐 Security Improvements
+
 - **Fixed:** Path traversal vulnerability in file deletion operations
 - **Enhanced:** Database query security with improved prepared statement usage
 - **Added:** Directory validation to prevent unauthorized file access
@@ -292,24 +319,28 @@ The shipping plugin provides:
 - **Enhanced:** Realpath validation for all file operations
 
 ### 🎨 User Experience Improvements
+
 - **Updated:** All UI text from "photos" to "media" to better reflect video support
 - **Improved:** Block descriptions to mention both photos and videos
 - **Enhanced:** Admin interface terminology for better clarity
 - **Updated:** Menu titles and confirmation messages
 
-### 🛡️ WordPress.org Compliance
+### 🛡️ WordPress.org Security Compliance
+
 - **Achieved:** Full WordPress.org security standards compliance
 - **Enhanced:** Input sanitization and output escaping
 - **Improved:** CSRF protection and nonce verification
 - **Added:** Comprehensive security measures throughout codebase
 
 ### 🏗️ Technical Improvements
+
 - **Enhanced:** Error handling and logging
 - **Improved:** Code documentation and comments
 - **Added:** Upgrade path from v1.0.6 with security enhancements
 - **Optimized:** File upload security validation
 
 ### 📋 Security Audit Results
+
 - **Security Rating:** 9.5/10 (Excellent)
 - **Status:** Production Ready
 - **Compliance:** WordPress.org Approved
@@ -317,10 +348,12 @@ The shipping plugin provides:
 ---
 
 ## Version 1.0.6
+
 **Release Date:** Previous Version
 **Video Support Release**
 
 ### ✨ New Features
+
 - **Added:** Video upload support (MP4, MOV, AVI, MKV, WebM)
 - **Added:** Gallery filtering (Photos/Videos/Both)
 - **Added:** Gallery sorting options (Date, Name, Filename)
@@ -328,12 +361,14 @@ The shipping plugin provides:
 - **Added:** Different size limits for photos vs videos
 
 ### 🔧 Technical Changes
+
 - **Added:** `file_type` column to database
 - **Enhanced:** MIME type validation for videos
 - **Improved:** Upload progress tracking
 - **Added:** Video-specific settings
 
 ### 🎨 UI/UX Improvements
+
 - **Added:** Filter buttons in gallery
 - **Enhanced:** Responsive design for mixed media
 - **Improved:** Admin interface with type indicators
@@ -344,26 +379,32 @@ The shipping plugin provides:
 ## Previous Versions (1.0.0 - 1.0.5)
 
 ### Version 1.0.5
+
 - Fixed JSON parse errors and improved error handling
 - Enhanced upload progress tracking
 
 ### Version 1.0.4
+
 - Improved upload progress tracking with individual file uploads
 - Better error handling
 
 ### Version 1.0.3
+
 - Fixed admin page conflicts
 - Added proper script/style restrictions
 
 ### Version 1.0.2
+
 - Added upload progress tracking feature
 - Performance improvements
 
 ### Version 1.0.1
+
 - Data preservation improvements
 - Bug fixes
 
 ### Version 1.0.0
+
 - Initial release
 - Photo upload functionality
 - Admin moderation interface
@@ -375,12 +416,14 @@ The shipping plugin provides:
 ## Upgrade Path
 
 ### From v1.0.6 to v1.0.7
+
 - **Automatic:** No database changes required
 - **Enhanced:** Security improvements applied automatically
 - **Updated:** UI text changes take effect immediately
 - **Maintained:** All existing data and settings preserved
 
 ### From v1.0.0-1.0.5 to v1.0.7
+
 - **Database:** Automatic migration with `file_type` column addition
 - **Settings:** Video support settings added automatically
 - **Data:** All existing photos preserved and marked as 'photo' type
@@ -389,6 +432,7 @@ The shipping plugin provides:
 ## Security Notes
 
 **v1.0.7** represents a significant security enhancement release. All users are strongly encouraged to upgrade for:
+
 - Enhanced security posture
 - WordPress.org compliance
 - Improved user experience

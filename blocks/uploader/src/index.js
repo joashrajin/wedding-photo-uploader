@@ -24,14 +24,14 @@ import Edit from './edit';
  *
  * @see https://developer.wordpress.org/block-editor/reference-guides/block-api/block-registration/
  */
-registerBlockType('wedding-photo-uploader/photo-form', {
-  /**
-   * @see ./edit.js
-   */
-  edit: Edit,
-  
-  /**
-   * This block is rendered server-side, so save returns null
-   */
-  save: () => null,
-}); 
+registerBlockType( 'wedding-photo-uploader/photo-form', {
+	/**
+	 * @see ./edit.js
+	 */
+	edit: Edit,
+
+	/**
+	 * This block is rendered server-side, so save returns null
+	 */
+	save: () => null,
+} );

@@ -28,56 +28,56 @@
  */
 
 // If this file is called directly, abort.
-if (!defined('ABSPATH')) {
-    exit;
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
 }
 
-define('AISLE_ALBUM_VERSION', '1.5.0');
-define('AISLE_ALBUM_DIR', plugin_dir_path(__FILE__));
-define('AISLE_ALBUM_URL', plugin_dir_url(__FILE__));
+define( 'AISLE_ALBUM_VERSION', '1.5.0' );
+define( 'AISLE_ALBUM_DIR', plugin_dir_path( __FILE__ ) );
+define( 'AISLE_ALBUM_URL', plugin_dir_url( __FILE__ ) );
 
 require_once AISLE_ALBUM_DIR . 'includes/class-aisle-album-metadata.php';
 require_once AISLE_ALBUM_DIR . 'includes/class-aisle-album-media.php';
 require_once AISLE_ALBUM_DIR . 'includes/class-aisle-album-activator.php';
 require_once AISLE_ALBUM_DIR . 'includes/class-aisle-album-admin.php';
 require_once AISLE_ALBUM_DIR . 'includes/class-aisle-album-gallery.php';
-require_once AISLE_ALBUM_DIR . 'includes/class-aisle-album-uploader.php';
+require_once AISLE_ALBUM_DIR . 'includes/class-aisle-album-form.php';
 
-register_activation_hook(__FILE__, array('Aisle_Album_Activator', 'activate'));
+register_activation_hook( __FILE__, array( 'Aisle_Album_Activator', 'activate' ) );
 
 /**
  * Tell admins when the server cannot create the thumbnails the gallery needs.
  * (WordPress itself enforces the minimum WordPress and PHP versions above.)
  */
 function aisle_album_requirements_notice() {
-    if (extension_loaded('gd') || extension_loaded('imagick') || !current_user_can('manage_options')) {
-        return;
-    }
-    printf(
-        '<div class="notice notice-error"><p>%s</p></div>',
-        esc_html__('Aisle Album needs the PHP GD or Imagick extension to process photos. Please ask your host to enable one of them.', 'aisle-album')
-    );
+	if ( extension_loaded( 'gd' ) || extension_loaded( 'imagick' ) || ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+	printf(
+		'<div class="notice notice-error"><p>%s</p></div>',
+		esc_html__( 'Aisle Album needs the PHP GD or Imagick extension to process photos. Please ask your host to enable one of them.', 'aisle-album' )
+	);
 }
-add_action('admin_notices', 'aisle_album_requirements_notice');
+add_action( 'admin_notices', 'aisle_album_requirements_notice' );
 
 /**
  * Start once all plugins are loaded, so that an active copy of Wedding Photo Uploader,
  * this plugin's former name, can be seen. Both provide the same blocks, so only one may run.
  */
 function aisle_album_start() {
-    if (Aisle_Album_Activator::is_old_plugin_active()) {
-        Aisle_Album_Activator::pause();
-        return;
-    }
+	if ( Aisle_Album_Activator::is_old_plugin_active() ) {
+		Aisle_Album_Activator::pause();
+		return;
+	}
 
-    // Plugin updates do not fire the activation hook, so check for upgrades on load.
-    add_action('init', array('Aisle_Album_Activator', 'maybe_upgrade'), 5);
+	// Plugin updates do not fire the activation hook, so check for upgrades on load.
+	add_action( 'init', array( 'Aisle_Album_Activator', 'maybe_upgrade' ), 5 );
 
-    new Aisle_Album_Admin();
-    new Aisle_Album_Form();
-    new Aisle_Album_Gallery();
+	new Aisle_Album_Admin();
+	new Aisle_Album_Form();
+	new Aisle_Album_Gallery();
 }
-add_action('plugins_loaded', 'aisle_album_start');
+add_action( 'plugins_loaded', 'aisle_album_start' );
 
 // Note: this plugin intentionally does NOT override server PHP limits
 // (upload_max_filesize, post_max_size, memory_limit, max_execution_time).

@@ -1,59 +1,56 @@
 {
-  "$schema": "https://schemas.wp.org/trunk/block.json",
-  "apiVersion": 3,
-  "name": "wedding-photo-uploader/photo-form",
-  "version": "1.5.0",
-  "title": "Wedding Media Uploader",
-  "category": "widgets",
-  "icon": "format-gallery",
-  "keywords": [
-    "aisle album",
-    "guest photos"
-  ],
-  "description": "Upload form for wedding photos and videos requiring approval",
-  "supports": {
-    "html": false,
-    "spacing": {
-      "padding": true
-    }
-  },
-  "attributes": {
-    "title": {
-      "type": "string",
-      "default": "Share Your Wedding Media"
-    },
-    "description": {
-      "type": "string",
-      "default": "Please upload your wedding photos and videos here. They will be reviewed before being added to the gallery."
-    },
-    "submitButtonText": {
-      "type": "string",
-      "default": "Upload Media"
-    },
-    "backgroundColor": {
-      "type": "string"
-    },
-    "textColor": {
-      "type": "string"
-    },
-    "fontSize": {
-      "type": "string"
-    },
-    "padding": {
-      "type": "object",
-      "default": {
-        "top": "20px",
-        "right": "20px",
-        "bottom": "20px",
-        "left": "20px"
-      }
-    },
-    "borderRadius": {
-      "type": "string",
-      "default": "5px"
-    }
-  },
-  "textdomain": "aisle-album",
-  "editorScript": "file:./build/index.js",
-  "editorStyle": "file:./build/style-index.css"
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "wedding-photo-uploader/photo-form",
+	"version": "1.5.0",
+	"title": "Wedding Media Uploader",
+	"category": "widgets",
+	"icon": "format-gallery",
+	"keywords": [ "aisle album", "guest photos" ],
+	"description": "Upload form for wedding photos and videos requiring approval",
+	"supports": {
+		"html": false,
+		"spacing": {
+			"padding": true
+		}
+	},
+	"attributes": {
+		"title": {
+			"type": "string",
+			"default": "Share Your Wedding Media"
+		},
+		"description": {
+			"type": "string",
+			"default": "Please upload your wedding photos and videos here. They will be reviewed before being added to the gallery."
+		},
+		"submitButtonText": {
+			"type": "string",
+			"default": "Upload Media"
+		},
+		"backgroundColor": {
+			"type": "string"
+		},
+		"textColor": {
+			"type": "string"
+		},
+		"fontSize": {
+			"type": "string"
+		},
+		"padding": {
+			"type": "object",
+			"default": {
+				"top": "20px",
+				"right": "20px",
+				"bottom": "20px",
+				"left": "20px"
+			}
+		},
+		"borderRadius": {
+			"type": "string",
+			"default": "5px"
+		}
+	},
+	"textdomain": "aisle-album",
+	"editorScript": "file:./build/index.js",
+	"editorStyle": "file:./build/style-index.css"
 }

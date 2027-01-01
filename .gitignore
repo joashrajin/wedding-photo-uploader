@@ -1,5 +1,6 @@
-# Dependencies (never commit — ~1.5GB, regenerated via `npm install`)
+# Dependencies (never commit — regenerated via `npm install` / `composer install`)
 node_modules/
+vendor/
 
 # OS / editor junk
 .DS_Store

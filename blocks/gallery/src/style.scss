@@ -1,222 +1,224 @@
 .wedding-gallery-container {
-    margin: 24px 0;
-    box-sizing: border-box;
+	margin: 24px 0;
+	box-sizing: border-box;
 }
 
 .wedding-gallery-container .gallery-filters {
-    display: inline-flex;
-    gap: 4px;
-    margin-bottom: 24px;
-    padding: 5px;
-    background: #f1f1f3;
-    border-radius: 999px;
+	display: inline-flex;
+	gap: 4px;
+	margin-bottom: 24px;
+	padding: 5px;
+	background: #f1f1f3;
+	border-radius: 999px;
 
-    .filter-btn {
-        margin: 0;
-        padding: 8px 18px;
-        border: none;
-        border-radius: 999px;
-        background: transparent;
-        color: #3a3a40;
-        font-size: 14px;
-        font-weight: 500;
-        cursor: pointer;
-        transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+	.filter-btn {
+		margin: 0;
+		padding: 8px 18px;
+		border: none;
+		border-radius: 999px;
+		background: transparent;
+		color: #3a3a40;
+		font-size: 14px;
+		font-weight: 500;
+		cursor: pointer;
+		transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 
-        &:hover {
-            background: rgba(0, 0, 0, 0.05);
-            color: #1a1a1f;
-        }
+		&:hover {
+			background: rgba(0, 0, 0, 0.05);
+			color: #1a1a1f;
+		}
 
-        &.active,
-        &.active:hover {
-            background: #fff;
-            color: #1a1a1f;
-            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
-        }
-    }
+		&.active,
+		&.active:hover {
+			background: #fff;
+			color: #1a1a1f;
+			box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+		}
+	}
 }
 
 .wedding-gallery {
-    display: grid;
-    grid-template-columns: repeat(var(--columns, 3), minmax(0, 1fr));
-    gap: var(--gutter, 20px);
+	display: grid;
+	grid-template-columns: repeat(var(--columns, 3), minmax(0, 1fr));
+	gap: var(--gutter, 20px);
 
-    .gallery-item {
-        position: relative;
-        aspect-ratio: 1;
-        margin: 0;
-        overflow: hidden;
-        border-radius: var(--border-radius, 10px);
-        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-        transition: transform 0.3s ease, box-shadow 0.3s ease;
+	.gallery-item {
+		position: relative;
+		aspect-ratio: 1;
+		margin: 0;
+		overflow: hidden;
+		border-radius: var(--border-radius, 10px);
+		box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+		transition: transform 0.3s ease, box-shadow 0.3s ease;
 
-        &[hidden] {
-            display: none;
-        }
+		&[hidden] {
+			display: none;
+		}
 
-        &:hover {
-            transform: translateY(-3px);
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
-        }
-    }
+		&:hover {
+			transform: translateY(-3px);
+			box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+		}
+	}
 
-    .gallery-image,
-    .video-container,
-    .video-thumbnail {
-        display: block;
-        position: relative;
-        width: 100%;
-        height: 100%;
-    }
+	.gallery-image,
+	.video-container,
+	.video-thumbnail {
+		display: block;
+		position: relative;
+		width: 100%;
+		height: 100%;
+	}
 
-    .gallery-image img,
-    .video-thumbnail video {
-        display: block;
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-    }
+	.gallery-image img,
+	.video-thumbnail video {
+		display: block;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
 
-    .gallery-image:focus-visible,
-    .video-container:focus-visible {
-        outline: 3px solid #2271b1;
-        outline-offset: -3px;
-    }
+	.video-container {
+		cursor: pointer;
+	}
 
-    .video-container {
-        cursor: pointer;
-    }
+	.gallery-image:focus-visible,
+	.video-container:focus-visible {
+		outline: 3px solid #2271b1;
+		outline-offset: -3px;
+	}
 
-    .video-thumbnail {
-        background: #000;
+	.video-thumbnail {
+		background: #000;
 
-        video {
-            pointer-events: none;
-        }
-    }
+		video {
+			pointer-events: none;
+		}
+	}
 
-    .play-button {
-        position: absolute;
-        top: 50%;
-        left: 50%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 56px;
-        height: 56px;
-        transform: translate(-50%, -50%);
-        border-radius: 50%;
-        background: rgba(255, 255, 255, 0.9);
-        color: #333;
+	.play-button {
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 56px;
+		height: 56px;
+		transform: translate(-50%, -50%);
+		border-radius: 50%;
+		background: rgba(255, 255, 255, 0.9);
+		color: #333;
 
-        .dashicons {
-            width: 28px;
-            height: 28px;
-            font-size: 28px;
-        }
-    }
+		.dashicons {
+			width: 28px;
+			height: 28px;
+			font-size: 28px;
+		}
+	}
 
-    // Attribution shows on hover or keyboard focus, and always on touch devices.
-    .item-meta {
-        position: absolute;
-        right: 0;
-        bottom: 0;
-        left: 0;
-        padding: 22px 12px 12px;
-        background: linear-gradient(transparent, rgba(0, 0, 0, 0.78));
-        color: var(--text-color, #fff);
-        font-size: var(--font-size, 13px);
-        line-height: 1.4;
-        opacity: 0;
-        pointer-events: none;
-        transition: opacity 0.3s ease;
+	// Attribution shows on hover or keyboard focus, and always on touch devices.
+	.item-meta {
+		position: absolute;
+		right: 0;
+		bottom: 0;
+		left: 0;
+		padding: 22px 12px 12px;
+		background: linear-gradient(transparent, rgba(0, 0, 0, 0.78));
+		color: var(--text-color, #fff);
+		font-size: var(--font-size, 13px);
+		line-height: 1.4;
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity 0.3s ease;
 
-        .uploader-name {
-            display: block;
-            font-weight: 600;
-            overflow-wrap: anywhere;
-        }
+		.uploader-name {
+			display: block;
+			font-weight: 600;
+			overflow-wrap: anywhere;
+		}
 
-        .upload-date {
-            font-size: 0.9em;
-            opacity: 0.9;
-        }
-    }
+		.upload-date {
+			font-size: 0.9em;
+			opacity: 0.9;
+		}
+	}
 
-    .gallery-item:hover .item-meta,
-    .gallery-item:focus-within .item-meta {
-        opacity: 1;
-    }
+	.gallery-item:hover .item-meta,
+	.gallery-item:focus-within .item-meta {
+		opacity: 1;
+	}
 
-    @media (hover: none) {
-        .item-meta {
-            opacity: 1;
-        }
-    }
+	@media (hover: none) {
+
+		.item-meta {
+			opacity: 1;
+		}
+	}
 }
 
 .wedding-gallery-empty {
-    padding: 48px 24px;
-    border: 1px solid #ececf0;
-    border-radius: 12px;
-    background: #fafafb;
-    color: #6b6b76;
-    text-align: center;
+	padding: 48px 24px;
+	border: 1px solid #ececf0;
+	border-radius: 12px;
+	background: #fafafb;
+	color: #6b6b76;
+	text-align: center;
 }
 
 .wpu-video-modal {
-    position: fixed;
-    inset: 0;
-    z-index: 999999;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: rgba(0, 0, 0, 0.9);
+	position: fixed;
+	inset: 0;
+	z-index: 999999;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: rgba(0, 0, 0, 0.9);
 
-    &[hidden] {
-        display: none;
-    }
+	&[hidden] {
+		display: none;
+	}
 
-    .wpu-video-modal-content {
-        width: min(90%, 1100px);
+	.wpu-video-modal-content {
+		width: min(90%, 1100px);
 
-        video {
-            display: block;
-            width: 100%;
-            max-height: 80vh;
-        }
-    }
+		video {
+			display: block;
+			width: 100%;
+			max-height: 80vh;
+		}
+	}
 
-    .wpu-video-modal-caption {
-        padding: 16px;
-        color: #fff;
-        text-align: center;
-    }
+	.wpu-video-modal-caption {
+		padding: 16px;
+		color: #fff;
+		text-align: center;
+	}
 
-    .wpu-video-modal-close {
-        position: absolute;
-        top: 12px;
-        right: 20px;
-        padding: 4px 12px;
-        border: 0;
-        background: none;
-        color: #fff;
-        font-size: 40px;
-        line-height: 1;
-        cursor: pointer;
-    }
+	.wpu-video-modal-close {
+		position: absolute;
+		top: 12px;
+		right: 20px;
+		padding: 4px 12px;
+		border: 0;
+		background: none;
+		color: #fff;
+		font-size: 40px;
+		line-height: 1;
+		cursor: pointer;
+	}
 }
 
 @media (max-width: 768px) {
-    .wedding-gallery-container .gallery-filters {
-        display: flex;
-        justify-content: center;
-    }
 
-    // Never squeeze phones into more than two columns.
-    .wedding-gallery:not(.columns-1) {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: min(var(--gutter, 20px), 12px);
-    }
+	.wedding-gallery-container .gallery-filters {
+		display: flex;
+		justify-content: center;
+	}
+
+	// Never squeeze phones into more than two columns.
+	.wedding-gallery:not(.columns-1) {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: min(var(--gutter, 20px), 12px);
+	}
 }

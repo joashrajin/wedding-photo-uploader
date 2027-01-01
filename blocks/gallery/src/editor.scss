@@ -1,109 +1,114 @@
 .wedding-gallery-preview {
-    padding: 40px;
-    text-align: center;
-    background: #f8f9fa;
-    border: 2px dashed #dee2e6;
-    border-radius: 8px;
-    margin: 20px 0;
+	padding: 40px;
+	text-align: center;
+	background: #f8f9fa;
+	border: 2px dashed #dee2e6;
+	border-radius: 8px;
+	margin: 20px 0;
 
-    p {
-        margin: 0;
-        font-size: 16px;
-        color: #495057;
-    }
+	p {
+		margin: 0;
+		font-size: 16px;
+		color: #495057;
+	}
 
-    .description {
-        margin-top: 10px;
-        font-size: 14px;
-        color: #6c757d;
-    }
+	.description {
+		margin-top: 10px;
+		font-size: 14px;
+		color: #6c757d;
+	}
 }
 
 .wedding-gallery-placeholder {
-    padding: 24px;
-    background: #fff;
-    border: 1px solid #e8e8ec;
-    border-radius: 12px;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+	padding: 24px;
+	background: #fff;
+	border: 1px solid #e8e8ec;
+	border-radius: 12px;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 
-    .wedding-gallery-preview {
-        display: grid;
-        grid-template-columns: repeat(var(--columns, 3), 1fr);
-        gap: var(--gutter, 20px);
-        background-color: var(--background-color, transparent);
-        padding: 0;
-        border: none;
-        margin: 0;
-        text-align: left;
+	.wedding-gallery-preview {
+		display: grid;
+		grid-template-columns: repeat(var(--columns, 3), 1fr);
+		gap: var(--gutter, 20px);
+		background-color: var(--background-color, transparent);
+		padding: 0;
+		border: none;
+		margin: 0;
+		text-align: left;
 
-        .gallery-item {
-            position: relative;
-            background: #eee;
-            border-radius: var(--border-radius, 10px);
-            overflow: hidden;
-            aspect-ratio: 1;
-            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+		.gallery-item {
+			position: relative;
+			background: #eee;
+			border-radius: var(--border-radius, 10px);
+			overflow: hidden;
+			aspect-ratio: 1;
+			box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 
-            &.placeholder {
-                .gallery-image {
-                    width: 100%;
-                    height: 100%;
-                    background: linear-gradient(45deg, #f3f3f5 25%, #e9e9ed 25%, #e9e9ed 50%, #f3f3f5 50%, #f3f3f5 75%, #e9e9ed 75%, #e9e9ed);
-                    background-size: 22px 22px;
-                    animation: move-bg 1s linear infinite;
-                }
-            }
+			&.placeholder {
 
-            .photo-meta {
-                position: absolute;
-                bottom: 0;
-                left: 0;
-                right: 0;
-                background: linear-gradient(transparent, rgba(0, 0, 0, 0.72));
-                color: var(--text-color, #fff);
-                padding: 18px 10px 10px;
-                font-size: var(--font-size, 13px);
+				.gallery-image {
+					width: 100%;
+					height: 100%;
+					background: linear-gradient(45deg, #f3f3f5 25%, #e9e9ed 25%, #e9e9ed 50%, #f3f3f5 50%, #f3f3f5 75%, #e9e9ed 75%, #e9e9ed);
+					background-size: 22px 22px;
+					animation: move-bg 1s linear infinite;
+				}
+			}
 
-                .uploader-name {
-                    font-weight: 600;
-                    margin-bottom: 2px;
-                }
+			.photo-meta {
+				position: absolute;
+				bottom: 0;
+				left: 0;
+				right: 0;
+				background: linear-gradient(transparent, rgba(0, 0, 0, 0.72));
+				color: var(--text-color, #fff);
+				padding: 18px 10px 10px;
+				font-size: var(--font-size, 13px);
 
-                .upload-date {
-                    font-size: 0.9em;
-                    opacity: 0.85;
-                }
-            }
-        }
-    }
+				.uploader-name {
+					font-weight: 600;
+					margin-bottom: 2px;
+				}
 
-    .wedding-gallery-note {
-        margin: 18px 0 0;
-        text-align: center;
-        color: #6c6c78;
-        font-style: normal;
-        font-size: 13px;
-    }
+				.upload-date {
+					font-size: 0.9em;
+					opacity: 0.85;
+				}
+			}
+		}
+	}
+
+	.wedding-gallery-note {
+		margin: 18px 0 0;
+		text-align: center;
+		color: #6c6c78;
+		font-style: normal;
+		font-size: 13px;
+	}
 }
 
 @keyframes move-bg {
-    from {
-        background-position: 0 0;
-    }
-    to {
-        background-position: 22px 0;
-    }
+
+	from {
+		background-position: 0 0;
+	}
+
+	to {
+		background-position: 22px 0;
+	}
 }
 
 // Responsive adjustments
 @media (max-width: 768px) {
-    .wedding-gallery-preview {
-        grid-template-columns: repeat(2, 1fr) !important;
-    }
+
+	.wedding-gallery-preview {
+		grid-template-columns: repeat(2, 1fr) !important;
+	}
 }
 
 @media (max-width: 480px) {
-    .wedding-gallery-preview {
-        grid-template-columns: 1fr !important;
-    }
+
+	.wedding-gallery-preview {
+		grid-template-columns: 1fr !important;
+	}
 }

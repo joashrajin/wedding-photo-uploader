@@ -1,0 +1,5 @@
+blocks/*/build/**
+vendor/**
+node_modules/**
+package-lock.json
+assets/js/simple-lightbox.min.js
