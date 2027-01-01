@@ -55,5 +55,5 @@
   },
   "textdomain": "aisle-album",
   "editorScript": "file:./build/index.js",
-  "editorStyle": "file:./build/style-index.css"
+  "editorStyle": "file:./build/index.css"
 }
