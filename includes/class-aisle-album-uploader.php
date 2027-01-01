@@ -84,9 +84,11 @@ class Aisle_Album_Form {
         wp_enqueue_style('aisle-album');
         wp_enqueue_script('aisle-album-form');
         wp_localize_script('aisle-album-form', 'aisleAlbum', array(
-            'ajaxUrl'       => admin_url('admin-ajax.php'),
-            'maxPhotoBytes' => $max_photo,
-            'maxVideoBytes' => $max_video,
+            'ajaxUrl'        => admin_url('admin-ajax.php'),
+            'maxPhotoBytes'  => $max_photo,
+            'maxVideoBytes'  => $max_video,
+            'photoTimeoutMs' => (int) apply_filters('aisle_album_photo_upload_timeout_ms', 60000),
+            'videoTimeoutMs' => (int) apply_filters('aisle_album_video_upload_timeout_ms', 300000),
         ));
 
         $styles = array();
@@ -147,6 +149,8 @@ class Aisle_Album_Form {
                     </div>
                 <?php endif; ?>
 
+                <div id="upload-messages" class="wpu-status-message" role="status" aria-live="polite"></div>
+
                 <div class="form-group">
                     <label for="photo_upload"><?php esc_html_e('Select Photos & Videos *', 'aisle-album'); ?></label>
                     <div class="drag-drop-area">
@@ -179,8 +183,6 @@ class Aisle_Album_Form {
                 <div class="form-group">
                     <button type="submit" id="submit-photos" class="wpu-submit-button"><?php echo esc_html($button); ?></button>
                 </div>
-
-                <div id="upload-messages" class="wpu-status-message" role="status" aria-live="polite"></div>
             </form>
         </div>
         <?php
