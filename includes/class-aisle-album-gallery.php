@@ -31,6 +31,14 @@ class Aisle_Album_Gallery {
         wp_register_script('aisle-album-lightbox', AISLE_ALBUM_URL . 'assets/js/simple-lightbox.min.js', array(), '2.14.3', true);
 
         wp_register_script('aisle-album-gallery-view', AISLE_ALBUM_URL . 'assets/js/gallery.js', array('jquery', 'aisle-album-lightbox'), AISLE_ALBUM_VERSION, true);
+        wp_localize_script('aisle-album-gallery-view', 'aisleAlbumGalleryView', array(
+            'strings' => array(
+                'showingOne'  => __('Showing 1 item.', 'aisle-album'),
+                /* translators: %d: Number of visible items in the gallery. */
+                'showingMany' => __('Showing %d items.', 'aisle-album'),
+                'noItems'     => __('No matching items in this gallery.', 'aisle-album'),
+            ),
+        ));
 
         register_block_type(AISLE_ALBUM_DIR . 'blocks/gallery', array(
             'render_callback' => array($this, 'render_block'),
@@ -113,11 +121,12 @@ class Aisle_Album_Gallery {
         ?>
         <div <?php echo $wrapper; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Core escapes these attributes. ?>>
             <?php if ($attributes['showFilters']): ?>
-                <div class="gallery-filters">
+                <div class="gallery-filters" role="group" aria-label="<?php echo esc_attr__('Filter gallery by media type', 'aisle-album'); ?>">
                     <button type="button" class="filter-btn active" data-filter="all" aria-pressed="true"><?php esc_html_e('All', 'aisle-album'); ?></button>
                     <button type="button" class="filter-btn" data-filter="photo" aria-pressed="false"><?php esc_html_e('Photos', 'aisle-album'); ?></button>
                     <button type="button" class="filter-btn" data-filter="video" aria-pressed="false"><?php esc_html_e('Videos', 'aisle-album'); ?></button>
                 </div>
+                <div class="gallery-filter-status screen-reader-text" role="status" aria-live="polite" aria-atomic="true"></div>
             <?php endif; ?>
 
             <div class="wedding-gallery columns-<?php echo esc_attr($attributes['columns']); ?>">
@@ -131,6 +140,10 @@ class Aisle_Album_Gallery {
                 }
                 ?>
             </div>
+
+            <?php if ($attributes['showFilters']): ?>
+                <p class="no-items wedding-gallery-empty gallery-empty-state" hidden><?php esc_html_e('No matching items in this gallery.', 'aisle-album'); ?></p>
+            <?php endif; ?>
         </div>
         <?php
         return ob_get_clean();

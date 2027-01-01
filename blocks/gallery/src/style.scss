@@ -1,4 +1,5 @@
 .wedding-gallery-container {
+    position: relative;
     margin: 24px 0;
     box-sizing: border-box;
 }
@@ -163,6 +164,23 @@
     background: #fafafb;
     color: #6b6b76;
     text-align: center;
+}
+
+.gallery-empty-state[hidden] {
+    display: none;
+}
+
+.wedding-gallery-container .gallery-filter-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
 }
 
 .wpu-video-modal {
