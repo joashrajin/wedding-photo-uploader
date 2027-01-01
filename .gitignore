@@ -15,6 +15,7 @@ node_modules/
 
 # Packaging output (publish releases via GitHub Releases, not the repo)
 *.zip
+*.zip.sha256
 *.tar.gz
 
 # Local-only: internal archive of old docs & migration scripts (not part of the plugin)

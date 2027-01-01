@@ -1,0 +1,136 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      zip_file: ${{ steps.package.outputs.zip_file }}
+      checksum_file: ${{ steps.package.outputs.checksum_file }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Verify version parity and tag
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            ./create-zip.sh --verify-version --tag "${GITHUB_REF_NAME}"
+          else
+            ./create-zip.sh --verify-version
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check PHP syntax
+        run: find aisle-album.php uninstall.php includes -name '*.php' -exec php -l {} +
+
+      - name: Build and package release archive
+        id: package
+        run: |
+          ./create-zip.sh
+          VERSION="$(node -e 'process.stdout.write(require("./package.json").version)')"
+          ZIP_FILE="aisle-album-${VERSION}.zip"
+          CHECKSUM_FILE="${ZIP_FILE}.sha256"
+          {
+            echo "version=${VERSION}"
+            echo "zip_file=${ZIP_FILE}"
+            echo "checksum_file=${CHECKSUM_FILE}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Verify archive contents and checksum
+        env:
+          ZIP_FILE: ${{ steps.package.outputs.zip_file }}
+          CHECKSUM_FILE: ${{ steps.package.outputs.checksum_file }}
+        run: |
+          sha256sum -c "${CHECKSUM_FILE}"
+          ARCHIVE_LIST="$(unzip -Z1 "${ZIP_FILE}")"
+          if echo "${ARCHIVE_LIST}" | grep -qx 'aisle-album/package.json'; then
+            echo "ERROR: non-runtime package.json must not be packaged in ${ZIP_FILE}" >&2
+            exit 1
+          fi
+          if echo "${ARCHIVE_LIST}" | grep -q '\.DS_Store$'; then
+            echo "ERROR: .DS_Store files must not be packaged in ${ZIP_FILE}" >&2
+            exit 1
+          fi
+          for required in \
+            'aisle-album/aisle-album.php' \
+            'aisle-album/blocks/uploader/src/' \
+            'aisle-album/blocks/gallery/src/' \
+            'aisle-album/blocks/uploader/build/index.js' \
+            'aisle-album/blocks/gallery/build/index.js'; do
+            if ! echo "${ARCHIVE_LIST}" | grep -q "^${required}"; then
+              echo "ERROR: expected entry '${required}' missing from ${ZIP_FILE}" >&2
+              exit 1
+            fi
+          done
+
+      - name: Upload release bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-bundle-${{ github.run_id }}
+          path: |
+            ${{ steps.package.outputs.zip_file }}
+            ${{ steps.package.outputs.checksum_file }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build-and-verify
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download release bundle artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: release-bundle-${{ github.run_id }}
+          path: dist
+
+      - name: Verify downloaded checksum
+        env:
+          CHECKSUM_FILE: ${{ needs.build-and-verify.outputs.checksum_file }}
+        run: |
+          cd dist
+          sha256sum -c "${CHECKSUM_FILE}"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/${{ needs.build-and-verify.outputs.zip_file }}
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          ZIP_FILE: ${{ needs.build-and-verify.outputs.zip_file }}
+          CHECKSUM_FILE: ${{ needs.build-and-verify.outputs.checksum_file }}
+        run: |
+          gh release create "${RELEASE_TAG}" \
+            "dist/${ZIP_FILE}" \
+            "dist/${CHECKSUM_FILE}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "${RELEASE_TAG}" \
+            --generate-notes \
+            --verify-tag
