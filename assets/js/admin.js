@@ -2,31 +2,42 @@
 jQuery(function($) {
     const text = window.aisleAlbumAdmin;
     const modal = $('#wpu-photo-modal');
+    const modalEl = modal[0];
     let lastFocused = null;
 
     function closeModal() {
-        modal.hide();
-        if (lastFocused) {
-            lastFocused.focus();
+        if (modalEl && modalEl.open) {
+            modalEl.close();
         }
     }
 
     $('.wpu-thumbnail-preview').on('click', function(e) {
         e.preventDefault();
+        if (!modalEl) {
+            return;
+        }
         lastFocused = this;
-        $('#wpu-modal-image').attr('src', this.href);
-        modal.show().find('.wpu-modal-close').trigger('focus');
+        const thumbAlt = $(this).find('img').attr('alt') || '';
+        $('#wpu-modal-image').attr({
+            src: this.href,
+            alt: thumbAlt
+        });
+        if (!modalEl.open) {
+            modalEl.showModal();
+        }
+        modal.find('.wpu-modal-close').trigger('focus');
     });
 
     modal.on('click', function(e) {
         if (e.target === this || $(e.target).is('.wpu-modal-close')) {
             closeModal();
         }
-    });
-
-    $(document).on('keydown', function(e) {
-        if (e.key === 'Escape' && modal.is(':visible')) {
-            closeModal();
+    }).on('cancel', function() {
+        // Let native Escape dismissal close the dialog; focus restores in 'close'.
+    }).on('close', function() {
+        if (lastFocused) {
+            lastFocused.focus();
+            lastFocused = null;
         }
     });
 

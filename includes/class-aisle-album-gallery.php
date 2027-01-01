@@ -31,6 +31,13 @@ class Aisle_Album_Gallery {
         wp_register_script('aisle-album-lightbox', AISLE_ALBUM_URL . 'assets/js/simple-lightbox.min.js', array(), '2.14.3', true);
 
         wp_register_script('aisle-album-gallery-view', AISLE_ALBUM_URL . 'assets/js/gallery.js', array('jquery', 'aisle-album-lightbox'), AISLE_ALBUM_VERSION, true);
+        wp_localize_script('aisle-album-gallery-view', 'aisleAlbumGalleryView', array(
+            'videoDialogLabel'    => __('Video player', 'aisle-album'),
+            'lightboxDialogLabel' => __('Photo lightbox', 'aisle-album'),
+            'closeLabel'          => __('Close', 'aisle-album'),
+            'previousLabel'       => __('Previous photo', 'aisle-album'),
+            'nextLabel'           => __('Next photo', 'aisle-album'),
+        ));
 
         register_block_type(AISLE_ALBUM_DIR . 'blocks/gallery', array(
             'render_callback' => array($this, 'render_block'),
