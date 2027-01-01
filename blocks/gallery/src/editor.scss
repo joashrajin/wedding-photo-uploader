@@ -1,24 +1,3 @@
-.wedding-gallery-preview {
-    padding: 40px;
-    text-align: center;
-    background: #f8f9fa;
-    border: 2px dashed #dee2e6;
-    border-radius: 8px;
-    margin: 20px 0;
-
-    p {
-        margin: 0;
-        font-size: 16px;
-        color: #495057;
-    }
-
-    .description {
-        margin-top: 10px;
-        font-size: 14px;
-        color: #6c757d;
-    }
-}
-
 .wedding-gallery-placeholder {
     padding: 24px;
     background: #fff;
@@ -33,6 +12,7 @@
         background-color: var(--background-color, transparent);
         padding: 0;
         border: none;
+        border-radius: 8px;
         margin: 0;
         text-align: left;
 
