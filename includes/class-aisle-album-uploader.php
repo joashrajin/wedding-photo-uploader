@@ -39,12 +39,18 @@ class Aisle_Album_Form {
     );
 
     /**
+     * Name WordPress gives the editor script listed in blocks/uploader/block.json.
+     */
+    const EDITOR_SCRIPT = 'wedding-photo-uploader-photo-form-editor-script';
+
+    /**
      * The upload being saved: its path, its site, and its attachment ID once it has one.
      */
     private $unfinished = null;
 
     public function __construct() {
         add_action('init', array($this, 'register_block'));
+        add_action('enqueue_block_editor_assets', array($this, 'add_editor_data'));
         add_action('wp_enqueue_scripts', array($this, 'enqueue_early'));
         add_action('wp_ajax_aisle_album_upload', array($this, 'handle_upload'));
         add_action('wp_ajax_nopriv_aisle_album_upload', array($this, 'handle_upload'));
@@ -60,6 +66,21 @@ class Aisle_Album_Form {
         register_block_type(AISLE_ALBUM_DIR . 'blocks/uploader', array(
             'render_callback' => array($this, 'render_block'),
         ));
+    }
+
+    /**
+     * Give the editor whether the event access code is currently enabled.
+     */
+    public function add_editor_data() {
+        $settings = $this->get_settings();
+
+        wp_localize_script(
+            self::EDITOR_SCRIPT,
+            'aisleAlbumUploader',
+            array(
+                'accessCodeEnabled' => !empty($settings['access_code_enabled']),
+            )
+        );
     }
 
     /**

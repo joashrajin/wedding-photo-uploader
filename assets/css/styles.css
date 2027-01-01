@@ -26,13 +26,15 @@
     font-size: 32px;
     width: 32px;
     height: 32px;
-    color: #666;
+    color: currentcolor;
+    opacity: 0.75;
     margin-bottom: 10px;
 }
 
 .drag-drop-message p {
     margin: 5px 0;
-    color: #666;
+    color: inherit;
+    opacity: 0.85;
 }
 
 .drag-drop-message p.small {
@@ -239,7 +241,8 @@
 
 .wedding-photo-uploader-description {
     margin: 0 0 24px;
-    color: #5b5b66;
+    color: inherit;
+    opacity: 0.8;
 }
 
 .wedding-photo-uploader .form-group {
@@ -272,8 +275,8 @@
 /* Drag & drop area refinements (additive over existing .drag-drop-area). */
 .wedding-photo-uploader .drag-drop-area {
     border-radius: 10px;
-    border-color: #cfcfd8;
-    background: #fafafb;
+    border-color: rgba(128, 128, 140, 0.35);
+    background: rgba(128, 128, 140, 0.06);
 }
 
 .wedding-photo-uploader .drag-drop-area.dragging {
