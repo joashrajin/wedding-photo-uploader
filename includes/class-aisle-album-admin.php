@@ -487,6 +487,56 @@ class Aisle_Album_Admin {
     }
 
     /**
+     * Configuration for numeric upload-limit settings fields, in display order.
+     *
+     * Shared across settings registration, rendering, and sanitization so option
+     * keys, defaults, and bounds stay in one place.
+     *
+     * @since    1.5.0
+     * @return   array[]
+     */
+    private function get_numeric_fields() {
+        return array(
+            array(
+                'id'          => 'aisle_album_max_file_size',
+                'key'         => 'max_file_size',
+                'label'       => __('Maximum Photo Size (MB)', 'aisle-album'),
+                'default'     => 200,
+                'min'         => 1,
+                'max'         => 500,
+                'description' => __('Maximum size in megabytes for an uploaded photo (1–500).', 'aisle-album'),
+            ),
+            array(
+                'id'          => 'aisle_album_video_max_size',
+                'key'         => 'video_max_size',
+                'label'       => __('Maximum Video Size (MB)', 'aisle-album'),
+                'default'     => 500,
+                'min'         => 1,
+                'max'         => 2000,
+                'description' => __('Maximum size in megabytes for an uploaded video (1–2000).', 'aisle-album'),
+            ),
+            array(
+                'id'          => 'aisle_album_max_files',
+                'key'         => 'max_files',
+                'label'       => __('Maximum Files Per Uploader', 'aisle-album'),
+                'default'     => 200,
+                'min'         => 1,
+                'max'         => 1000,
+                'description' => __('Maximum number of files a single uploader name may submit (1–1000).', 'aisle-album'),
+            ),
+            array(
+                'id'          => 'aisle_album_global_max_uploads',
+                'key'         => 'global_max_uploads',
+                'label'       => __('Maximum Files in Total', 'aisle-album'),
+                'default'     => 0,
+                'min'         => 0,
+                'max'         => 100000,
+                'description' => __('Maximum number of files from all guests together (0 for no limit).', 'aisle-album'),
+            ),
+        );
+    }
+
+    /**
      * Register settings for the plugin.
      *
      * Operates on the 'aisle_album_settings' option — the same option the uploader reads
@@ -515,37 +565,16 @@ class Aisle_Album_Admin {
             'aisle_album_main_section'
         );
 
-        add_settings_field(
-            'aisle_album_max_file_size',
-            __('Maximum Photo Size (MB)', 'aisle-album'),
-            array($this, 'render_max_file_size_field'),
-            'aisle_album_settings_group',
-            'aisle_album_main_section'
-        );
-
-        add_settings_field(
-            'aisle_album_video_max_size',
-            __('Maximum Video Size (MB)', 'aisle-album'),
-            array($this, 'render_video_max_size_field'),
-            'aisle_album_settings_group',
-            'aisle_album_main_section'
-        );
-
-        add_settings_field(
-            'aisle_album_max_files',
-            __('Maximum Files Per Uploader', 'aisle-album'),
-            array($this, 'render_max_files_field'),
-            'aisle_album_settings_group',
-            'aisle_album_main_section'
-        );
-
-        add_settings_field(
-            'aisle_album_global_max_uploads',
-            __('Maximum Files in Total', 'aisle-album'),
-            array($this, 'render_global_max_uploads_field'),
-            'aisle_album_settings_group',
-            'aisle_album_main_section'
-        );
+        foreach ($this->get_numeric_fields() as $field) {
+            add_settings_field(
+                $field['id'],
+                $field['label'],
+                array($this, 'render_number_field'),
+                'aisle_album_settings_group',
+                'aisle_album_main_section',
+                $field
+            );
+        }
 
         add_settings_field(
             'aisle_album_access_code',
@@ -579,17 +608,11 @@ class Aisle_Album_Admin {
             $email = sanitize_email($input['notification_email']);
             $out['notification_email'] = $email ? $email : get_option('admin_email');
         }
-        if (isset($input['max_file_size'])) {
-            $out['max_file_size'] = max(1, min(500, absint($input['max_file_size'])));
-        }
-        if (isset($input['video_max_size'])) {
-            $out['video_max_size'] = max(1, min(2000, absint($input['video_max_size'])));
-        }
-        if (isset($input['max_files'])) {
-            $out['max_files'] = max(1, min(1000, absint($input['max_files'])));
-        }
-        if (isset($input['global_max_uploads'])) {
-            $out['global_max_uploads'] = min(100000, absint($input['global_max_uploads']));
+        foreach ($this->get_numeric_fields() as $field) {
+            $key = $field['key'];
+            if (isset($input[$key])) {
+                $out[$key] = max($field['min'], min($field['max'], absint($input[$key])));
+            }
         }
 
         // WordPress can run this twice on one save; the second time, the code is already a hash.
@@ -644,57 +667,21 @@ class Aisle_Album_Admin {
     }
 
     /**
-     * Render the maximum photo size field.
+     * Render a numeric upload-limit settings field.
      *
-     * @since    1.1.7
+     * @since    1.5.0
+     * @param    array    $args    Field configuration from get_numeric_fields().
      */
-    public function render_max_file_size_field() {
+    public function render_number_field(array $args) {
         $options = get_option('aisle_album_settings', array());
-        $value = isset($options['max_file_size']) ? absint($options['max_file_size']) : 200;
+        if (!is_array($options)) {
+            $options = array();
+        }
+        $key   = $args['key'];
+        $value = isset($options[$key]) ? absint($options[$key]) : $args['default'];
         ?>
-        <input type="number" name="aisle_album_settings[max_file_size]" value="<?php echo esc_attr($value); ?>" min="1" max="500" class="small-text">
-        <p class="description"><?php esc_html_e('Maximum size in megabytes for an uploaded photo (1–500).', 'aisle-album'); ?></p>
-        <?php
-    }
-
-    /**
-     * Render the maximum video size field.
-     *
-     * @since    1.1.7
-     */
-    public function render_video_max_size_field() {
-        $options = get_option('aisle_album_settings', array());
-        $value = isset($options['video_max_size']) ? absint($options['video_max_size']) : 500;
-        ?>
-        <input type="number" name="aisle_album_settings[video_max_size]" value="<?php echo esc_attr($value); ?>" min="1" max="2000" class="small-text">
-        <p class="description"><?php esc_html_e('Maximum size in megabytes for an uploaded video (1–2000).', 'aisle-album'); ?></p>
-        <?php
-    }
-
-    /**
-     * Render the maximum files-per-uploader field.
-     *
-     * @since    1.1.7
-     */
-    public function render_max_files_field() {
-        $options = get_option('aisle_album_settings', array());
-        $value = isset($options['max_files']) ? absint($options['max_files']) : 200;
-        ?>
-        <input type="number" name="aisle_album_settings[max_files]" value="<?php echo esc_attr($value); ?>" min="1" max="1000" class="small-text">
-        <p class="description"><?php esc_html_e('Maximum number of files a single uploader name may submit (1–1000).', 'aisle-album'); ?></p>
-        <?php
-    }
-
-    /**
-     * Render the site-wide maximum field.
-     *
-     * @since    1.4.0
-     */
-    public function render_global_max_uploads_field() {
-        $options = get_option('aisle_album_settings', array());
-        ?>
-        <input type="number" name="aisle_album_settings[global_max_uploads]" value="<?php echo esc_attr(absint($options['global_max_uploads'] ?? 0)); ?>" min="0" max="100000" class="small-text">
-        <p class="description"><?php esc_html_e('Maximum number of files from all guests together (0 for no limit).', 'aisle-album'); ?></p>
+        <input type="number" name="<?php echo esc_attr('aisle_album_settings[' . $key . ']'); ?>" value="<?php echo esc_attr($value); ?>" min="<?php echo esc_attr($args['min']); ?>" max="<?php echo esc_attr($args['max']); ?>" class="small-text">
+        <p class="description"><?php echo esc_html($args['description']); ?></p>
         <?php
     }
 
