@@ -7,6 +7,11 @@ jQuery(document).ready(function($) {
     const dragDropMessage = $('.drag-drop-message');
     const limits = window.aisleAlbum;
     const buttonText = submitButton.text();
+    let accessToken = '';
+
+    form.on('input change', '#aisle_album_code', function() {
+        accessToken = '';
+    });
 
     // Escape a string for safe insertion into HTML (prevents DOM-based XSS from
     // attacker-controlled values such as File.name).
@@ -135,6 +140,9 @@ jQuery(document).ready(function($) {
             form.find('[name="aisle_album_code"], [name="aisle_album_extra"]').each(function() {
                 formData.append(this.name, this.value);
             });
+            if (accessToken) {
+                formData.append('aisle_album_code_token', accessToken);
+            }
             formData.append('photo_upload[]', file);
 
             const xhr = new XMLHttpRequest();
@@ -159,9 +167,16 @@ jQuery(document).ready(function($) {
                     try {
                         const response = JSON.parse(xhr.responseText);
                         if (response.success) {
+                            const data = response.data && typeof response.data === 'object' ? response.data : {};
+                            accessToken = typeof data.access_token === 'string' ? data.access_token : '';
                             resolve(response.data);
                         } else {
                             const data = response.data || {};
+                            if (data.stop) {
+                                accessToken = '';
+                            } else if (typeof data.access_token === 'string') {
+                                accessToken = data.access_token;
+                            }
                             const problem = new Error(data.message || 'Upload failed');
                             problem.stop = Boolean(data.stop);
                             reject(problem);

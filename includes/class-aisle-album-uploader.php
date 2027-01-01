@@ -10,9 +10,10 @@ if (!defined('ABSPATH')) {
 }
 
 class Aisle_Album_Form {
-    const NONCE_ACTION = 'aisle_album_upload';
-    const NONCE_FIELD  = 'aisle_album_nonce';
-    const CODE_FIELD   = 'aisle_album_code';
+    const NONCE_ACTION     = 'aisle_album_upload';
+    const NONCE_FIELD      = 'aisle_album_nonce';
+    const CODE_FIELD       = 'aisle_album_code';
+    const CODE_TOKEN_FIELD = 'aisle_album_code_token';
 
     /**
      * A field guests cannot see. Only automated spam fills it in.
@@ -42,6 +43,11 @@ class Aisle_Album_Form {
      * The upload being saved: its path, its site, and its attachment ID once it has one.
      */
     private $unfinished = null;
+
+    /**
+     * Short-lived HMAC token issued or verified for the current request's access code.
+     */
+    private $verified_access_token = '';
 
     public function __construct() {
         add_action('init', array($this, 'register_block'));
@@ -206,18 +212,29 @@ class Aisle_Album_Form {
         ob_end_clean();
 
         if (is_wp_error($result)) {
-            wp_send_json_error(array(
+            $stop  = in_array('stop', array_map(array($result, 'get_error_data'), $result->get_error_codes()), true);
+            $error = array(
                 'message' => implode("\n", $result->get_error_messages()),
                 // Sending the other files would fail in the same way.
-                'stop'    => in_array('stop', array_map(array($result, 'get_error_data'), $result->get_error_codes()), true),
-            ));
+                'stop'    => $stop,
+            );
+            if (!$stop && $this->verified_access_token !== '') {
+                $error['access_token'] = $this->verified_access_token;
+            }
+            wp_send_json_error($error);
         }
 
-        wp_send_json_success(sprintf(
-            /* translators: %d: number of files */
-            _n('Successfully uploaded %d file. It will be reviewed by an administrator.', 'Successfully uploaded %d files. They will be reviewed by an administrator.', $result, 'aisle-album'),
-            $result
-        ));
+        $success = array(
+            'message' => sprintf(
+                /* translators: %d: number of files */
+                _n('Successfully uploaded %d file. It will be reviewed by an administrator.', 'Successfully uploaded %d files. They will be reviewed by an administrator.', $result, 'aisle-album'),
+                $result
+            ),
+        );
+        if ($this->verified_access_token !== '') {
+            $success['access_token'] = $this->verified_access_token;
+        }
+        wp_send_json_success($success);
     }
 
     /**
@@ -226,6 +243,8 @@ class Aisle_Album_Form {
      * @return int|WP_Error Number of files stored, or what went wrong.
      */
     private function process_upload() {
+        $this->verified_access_token = '';
+
         if (!check_ajax_referer(self::NONCE_ACTION, self::NONCE_FIELD, false)) {
             return new WP_Error('expired', __('This page has expired. Please reload it and try again.', 'aisle-album'), 'stop');
         }
@@ -244,12 +263,15 @@ class Aisle_Album_Form {
             // The installer has not finished, so nobody knows whether a code is required.
             return new WP_Error('not_ready', __('Uploads are not possible right now. Please try again later.', 'aisle-album'), 'stop');
         }
-        if (!empty($settings['access_code_enabled']) && !isset($_POST[self::CODE_FIELD])) {
+        if (!empty($settings['access_code_enabled']) && !isset($_POST[self::CODE_FIELD]) && !isset($_POST[self::CODE_TOKEN_FIELD])) {
             // The guest opened the form, or a cache stored it, before a code was required.
             return new WP_Error('expired', __('This page has expired. Please reload it and try again.', 'aisle-album'), 'stop');
         }
         $code     = isset($_POST[self::CODE_FIELD]) ? self::normalize_code(wp_unslash($_POST[self::CODE_FIELD])) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- normalize_code() sanitizes it.
-        $refused  = $this->check_access_code($code, $settings);
+        $token    = isset($_POST[self::CODE_TOKEN_FIELD]) && is_string($_POST[self::CODE_TOKEN_FIELD])
+            ? sanitize_text_field(wp_unslash($_POST[self::CODE_TOKEN_FIELD]))
+            : '';
+        $refused  = $this->check_access_code($code, $settings, $token);
         if ($refused) {
             return new WP_Error('code', $refused, 'stop');
         }
@@ -623,16 +645,80 @@ class Aisle_Album_Form {
     }
 
     /**
+     * Create a short-lived HMAC-SHA256 token proving the current access code was verified.
+     *
+     * Bound to the current site ID, expiry timestamp, and stored access code hash so that
+     * rotating the access code or switching sites immediately invalidates the token.
+     *
+     * @param array $settings Plugin settings.
+     * @return string Signed "<expires>.<signature>" token, or '' if disabled.
+     */
+    private function create_access_token($settings) {
+        if (empty($settings['access_code_hash']) || !is_string($settings['access_code_hash'])) {
+            return '';
+        }
+
+        $ttl = (int) apply_filters('aisle_album_access_token_ttl', 15 * MINUTE_IN_SECONDS);
+        if ($ttl <= 0) {
+            return '';
+        }
+
+        $expires   = time() + $ttl;
+        $payload   = 'aisle_album_access|' . get_current_blog_id() . '|' . $expires . '|' . $settings['access_code_hash'];
+        $signature = hash_hmac('sha256', $payload, wp_salt('nonce'));
+
+        return $expires . '.' . $signature;
+    }
+
+    /**
+     * Verify a short-lived HMAC-SHA256 access token against the current site and code hash.
+     *
+     * @param string $token    Submitted "<expires>.<signature>" token.
+     * @param array  $settings Plugin settings.
+     * @return bool Whether the token is valid and unexpired.
+     */
+    private function verify_access_token($token, $settings) {
+        if (!is_string($token) || $token === '' || empty($settings['access_code_enabled'])) {
+            return false;
+        }
+        if (empty($settings['access_code_hash']) || !is_string($settings['access_code_hash'])) {
+            return false;
+        }
+
+        $parts = explode('.', $token);
+        if (count($parts) !== 2 || !ctype_digit($parts[0]) || $parts[1] === '') {
+            return false;
+        }
+
+        $expires = (int) $parts[0];
+        if ($expires <= time()) {
+            return false;
+        }
+
+        $payload  = 'aisle_album_access|' . get_current_blog_id() . '|' . $expires . '|' . $settings['access_code_hash'];
+        $expected = hash_hmac('sha256', $payload, wp_salt('nonce'));
+
+        return hash_equals($expected, $parts[1]);
+    }
+
+    /**
      * Check the event access code, if the site owner requires one.
      *
+     * @param string $code     Submitted raw access code.
+     * @param array  $settings Plugin settings.
+     * @param string $token    Optional short-lived access token from a prior check.
      * @return string What to tell the guest, or '' if the upload may continue.
      */
-    private function check_access_code($code, $settings) {
+    private function check_access_code($code, $settings, $token = '') {
         if (empty($settings['access_code_enabled'])) {
             return '';
         }
         if (empty($settings['access_code_hash'])) {
             return __('Uploads are closed because no event access code has been set. Please contact the site owner.', 'aisle-album');
+        }
+        if ($token !== '' && $this->verify_access_token($token, $settings)) {
+            $this->verified_access_token = $token;
+            return '';
         }
         if ($code === '') {
             return __('Please enter the event access code.', 'aisle-album');
@@ -647,6 +733,7 @@ class Aisle_Album_Form {
             $this->count_event($attempts[0], $attempts[1], $attempts[2]);
             return __('That event access code is not correct.', 'aisle-album');
         }
+        $this->verified_access_token = $this->create_access_token($settings);
         return '';
     }
 
