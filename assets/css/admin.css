@@ -263,3 +263,12 @@
     margin-top: 8px;
     border-top: 1px solid #f0f0f4;
 }
+
+@media (prefers-reduced-motion: reduce) {
+    .wpu-modal-close,
+    .wpu-thumbnail-preview,
+    .wpu-settings-page .form-table input[type="email"],
+    .wpu-settings-page .form-table input[type="number"] {
+        transition: none;
+    }
+}

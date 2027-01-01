@@ -14,6 +14,7 @@ import {
   InspectorControls,
   RichText,
   PanelColorSettings,
+  ContrastChecker,
   FontSizePicker,
 } from '@wordpress/block-editor';
 
@@ -21,6 +22,7 @@ import {
   PanelBody,
   TextControl,
   RangeControl,
+  Disabled,
 } from '@wordpress/components';
 
 /**
@@ -81,7 +83,14 @@ export default function Edit({ attributes, setAttributes }) {
               label: __('Text Color', 'aisle-album'),
             },
           ]}
-        />
+        >
+          <ContrastChecker
+            backgroundColor={attributes.backgroundColor}
+            textColor={attributes.textColor}
+            fallbackBackgroundColor="#ffffff"
+            fallbackTextColor="#1e1e1e"
+          />
+        </PanelColorSettings>
         <PanelBody title={__('Typography', 'aisle-album')} initialOpen={false}>
           <FontSizePicker
             value={attributes.fontSize}
@@ -108,22 +117,24 @@ export default function Edit({ attributes, setAttributes }) {
             placeholder={__('Enter form description', 'aisle-album')}
           />
           
-          <div className="wedding-photo-uploader-form-preview">
-            <div className="form-fields-preview">
-              <div className="form-field-preview">
-                <label>{__('Your Name *', 'aisle-album')}</label>
-                <div className="input-preview"></div>
+          <Disabled>
+            <div className="wedding-photo-uploader-form-preview" aria-hidden="true">
+              <div className="form-fields-preview">
+                <div className="form-field-preview">
+                  <span className="form-field-preview-label">{__('Your Name *', 'aisle-album')}</span>
+                  <div className="input-preview"></div>
+                </div>
+                <div className="form-field-preview">
+                  <span className="form-field-preview-label">{__('Select Photos & Videos *', 'aisle-album')}</span>
+                  <div className="file-input-preview"></div>
+                </div>
               </div>
-              <div className="form-field-preview">
-                <label>{__('Select Photos & Videos *', 'aisle-album')}</label>
-                <div className="file-input-preview"></div>
+              
+              <div className="submit-button-preview">
+                {submitButtonText || __('Upload Media', 'aisle-album')}
               </div>
             </div>
-            
-            <div className="submit-button-preview">
-              {submitButtonText || __('Upload Media', 'aisle-album')}
-            </div>
-          </div>
+          </Disabled>
           
           <p className="wedding-photo-uploader-note">
             {__('This is a preview. The actual form will appear on the front end.', 'aisle-album')}
