@@ -69,7 +69,13 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                             <?php endif; ?>
                             <option value="delete"><?php esc_html_e('Delete', 'aisle-album'); ?></option>
                         </select>
-                        <input type="submit" class="button action" value="<?php esc_attr_e('Apply', 'aisle-album'); ?>">
+                        <input type="submit" id="wpu-bulk-apply" class="button action" value="<?php esc_attr_e('Apply', 'aisle-album'); ?>">
+                        <span id="wpu-bulk-hint" class="wpu-bulk-hint" hidden><?php esc_html_e('Select items and an action', 'aisle-album'); ?></span>
+                        <div id="wpu-bulk-delete-confirm" class="wpu-inline-confirm wpu-bulk-confirm" role="region" aria-live="polite" hidden>
+                            <span class="wpu-confirm-text" id="wpu-bulk-delete-message"></span>
+                            <button type="button" class="button wpu-confirm-delete" id="wpu-bulk-confirm-delete"><?php esc_html_e('Confirm Delete', 'aisle-album'); ?></button>
+                            <button type="button" class="button-link wpu-confirm-cancel" id="wpu-bulk-confirm-cancel"><?php esc_html_e('Cancel', 'aisle-album'); ?></button>
+                        </div>
                     </div>
                 </div>
 
@@ -85,7 +91,7 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                             <th><?php esc_html_e('Uploader', 'aisle-album'); ?></th>
                             <th><?php esc_html_e('Upload Date', 'aisle-album'); ?></th>
                             <th><?php esc_html_e('Status', 'aisle-album'); ?></th>
-                            <th><?php esc_html_e('Actions', 'aisle-album'); ?></th>
+                            <th class="wpu-column-actions"><?php esc_html_e('Actions', 'aisle-album'); ?></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -129,25 +135,49 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                                         <?php echo esc_html($aisle_album_tabs[$aisle_album_tab]['label']); ?>
                                     </span>
                                 </td>
-                                <td>
+                                <td class="wpu-column-actions">
                                     <?php
-                                    foreach (array('approve' => __('Approve', 'aisle-album'), 'reject' => __('Reject', 'aisle-album')) as $aisle_album_action => $aisle_album_label):
-                                        if ($aisle_album_tab === ($aisle_album_action === 'approve' ? 'approved' : 'rejected')
-                                            && ($aisle_album_action === 'approve' || !Aisle_Album_Media::is_exposed($aisle_album_item->image_id))) {
-                                            continue;
-                                        }
-                                        $aisle_album_link = add_query_arg(array(
-                                            'page'     => 'aisle-album',
-                                            'tab'      => $aisle_album_tab,
-                                            'action'   => $aisle_album_action,
-                                            'photo_id' => $aisle_album_item->id,
-                                        ), admin_url('admin.php'));
-                                        ?>
-                                        <a href="<?php echo esc_url(wp_nonce_url($aisle_album_link, 'aisle_album_item')); ?>"
-                                           class="button <?php echo $aisle_album_action === 'approve' ? 'button-primary' : 'button-secondary'; ?>">
-                                            <?php echo esc_html($aisle_album_label); ?>
+                                    $aisle_album_delete_link = wp_nonce_url(add_query_arg(array(
+                                        'page'     => 'aisle-album',
+                                        'tab'      => $aisle_album_tab,
+                                        'action'   => 'delete',
+                                        'photo_id' => $aisle_album_item->id,
+                                    ), admin_url('admin.php')), 'aisle_album_item');
+                                    ?>
+                                    <div class="wpu-row-actions" data-row-actions>
+                                        <?php
+                                        foreach (array('approve' => __('Approve', 'aisle-album'), 'reject' => __('Reject', 'aisle-album')) as $aisle_album_action => $aisle_album_label):
+                                            if ($aisle_album_tab === ($aisle_album_action === 'approve' ? 'approved' : 'rejected')
+                                                && ($aisle_album_action === 'approve' || !Aisle_Album_Media::is_exposed($aisle_album_item->image_id))) {
+                                                continue;
+                                            }
+                                            $aisle_album_link = add_query_arg(array(
+                                                'page'     => 'aisle-album',
+                                                'tab'      => $aisle_album_tab,
+                                                'action'   => $aisle_album_action,
+                                                'photo_id' => $aisle_album_item->id,
+                                            ), admin_url('admin.php'));
+                                            ?>
+                                            <a href="<?php echo esc_url(wp_nonce_url($aisle_album_link, 'aisle_album_item')); ?>"
+                                               class="button <?php echo $aisle_album_action === 'approve' ? 'button-primary' : 'button-secondary'; ?>">
+                                                <?php echo esc_html($aisle_album_label); ?>
+                                            </a>
+                                        <?php endforeach; ?>
+                                        <a href="<?php echo esc_url($aisle_album_delete_link); ?>"
+                                           class="button-link button-link-delete wpu-row-delete">
+                                            <?php esc_html_e('Delete', 'aisle-album'); ?>
                                         </a>
-                                    <?php endforeach; ?>
+                                    </div>
+                                    <div class="wpu-inline-confirm" data-row-confirm hidden>
+                                        <span class="wpu-confirm-text"><?php esc_html_e('Delete permanently?', 'aisle-album'); ?></span>
+                                        <a href="<?php echo esc_url($aisle_album_delete_link); ?>"
+                                           class="button wpu-confirm-delete">
+                                            <?php esc_html_e('Confirm Delete', 'aisle-album'); ?>
+                                        </a>
+                                        <button type="button" class="button-link wpu-confirm-cancel">
+                                            <?php esc_html_e('Cancel', 'aisle-album'); ?>
+                                        </button>
+                                    </div>
                                 </td>
                             </tr>
                         <?php endforeach; ?>

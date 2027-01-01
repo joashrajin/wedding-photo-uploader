@@ -192,16 +192,119 @@
 /* Bulk-actions toolbar spacing */
 .tablenav.top {
     margin-bottom: 12px;
+    height: auto;
+}
+
+.bulkactions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
 }
 
 .bulkactions select {
     border-radius: 6px;
     min-height: 32px;
+    margin-right: 0;
+}
+
+.wpu-bulk-hint {
+    color: #646970;
+    font-size: 12px;
+}
+
+.wpu-bulk-hint[hidden],
+.wpu-inline-confirm[hidden],
+.wpu-row-actions[hidden] {
+    display: none;
 }
 
 /* Action buttons: even spacing in the Actions column */
-.wp-list-table td .button {
-    margin: 2px 6px 2px 0;
+.wrap .wp-list-table .wpu-column-actions {
+    width: 310px;
+}
+
+.wpu-row-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.wp-list-table td .wpu-row-actions .button {
+    margin: 0;
+}
+
+.wpu-row-delete {
+    color: #b32d2e;
+    text-decoration: none;
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-weight: 500;
+}
+
+.wpu-row-delete:hover,
+.wpu-row-delete:focus {
+    color: #8a1f20;
+    background: #fdeaea;
+}
+
+/* Inline two-step delete confirmation */
+.wrap .wp-list-table tbody tr.wpu-row-confirming,
+.wrap .wp-list-table tbody tr.wpu-row-confirming:hover {
+    background: #fef2f2;
+}
+
+.wpu-inline-confirm {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    background: #ffdad6;
+    border: 1px solid rgba(186, 26, 26, 0.25);
+    border-radius: 6px;
+}
+
+.wpu-bulk-confirm {
+    margin-left: 4px;
+}
+
+.wpu-confirm-text {
+    color: #93000a;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.wrap .wpu-inline-confirm .wpu-confirm-delete {
+    background: #ba1a1a;
+    border-color: #ba1a1a;
+    color: #fff;
+    margin: 0;
+    min-height: 28px;
+    line-height: 26px;
+    padding: 0 10px;
+}
+
+.wrap .wpu-inline-confirm .wpu-confirm-delete:hover,
+.wrap .wpu-inline-confirm .wpu-confirm-delete:focus {
+    background: #93000a;
+    border-color: #93000a;
+    color: #fff;
+}
+
+.wpu-inline-confirm .wpu-confirm-cancel {
+    color: #414750;
+    text-decoration: none;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 2px 4px;
+}
+
+.wpu-inline-confirm .wpu-confirm-cancel:hover,
+.wpu-inline-confirm .wpu-confirm-cancel:focus {
+    color: #1a1c1d;
+    text-decoration: underline;
 }
 
 /* Tab bar: a touch more breathing room */
@@ -238,14 +341,16 @@
     padding: 16px 10px;
 }
 .wpu-settings-page .form-table input[type="email"],
-.wpu-settings-page .form-table input[type="number"] {
+.wpu-settings-page .form-table input[type="number"],
+.wpu-settings-page .form-table input[type="text"] {
     border: 1px solid #d6d6de;
     border-radius: 8px;
     padding: 8px 12px;
     box-shadow: none;
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.wpu-settings-page .form-table input[type="email"] {
+.wpu-settings-page .form-table input[type="email"],
+.wpu-settings-page .form-table input[type="text"] {
     width: 360px;
     max-width: 100%;
 }
@@ -257,6 +362,20 @@
 .wpu-settings-page .form-table .description {
     color: #646970;
     margin-top: 6px;
+}
+.wpu-settings-page .wpu-field-warning {
+    margin: 8px 0 0;
+    padding: 8px 12px;
+    background: #fcf9e8;
+    border: 1px solid #f0c33c;
+    border-left: 4px solid #dba617;
+    border-radius: 4px;
+    color: #5c4300;
+    font-size: 13px;
+    max-width: 520px;
+}
+.wpu-settings-page .wpu-field-warning[hidden] {
+    display: none;
 }
 .wpu-settings-page .submit {
     padding-top: 4px;
