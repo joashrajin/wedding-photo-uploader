@@ -30,6 +30,39 @@ jQuery(function($) {
         }
     });
 
+    function loadVideoPreview(el) {
+        if (!el.dataset.src) {
+            return;
+        }
+        el.preload = 'metadata';
+        el.src = el.dataset.src;
+        el.removeAttribute('data-src');
+        el.load();
+    }
+
+    const previewVideos = $('.wpu-video-preview video[data-src]');
+    if (previewVideos.length) {
+        if ('IntersectionObserver' in window) {
+            const videoObserver = new IntersectionObserver((entries, observer) => {
+                entries.forEach((entry) => {
+                    if (!entry.isIntersecting) {
+                        return;
+                    }
+                    observer.unobserve(entry.target);
+                    loadVideoPreview(entry.target);
+                });
+            }, { rootMargin: '200px 0px' });
+
+            previewVideos.each(function() {
+                videoObserver.observe(this);
+            });
+        } else {
+            previewVideos.each(function() {
+                loadVideoPreview(this);
+            });
+        }
+    }
+
     $('#wpu-bulk-form').on('submit', function(e) {
         const action = $('#wpu-bulk-action').val();
         const selected = $(this).find('input[name="photo_ids[]"]:checked').length;

@@ -181,7 +181,7 @@ class Aisle_Album_Gallery {
                  data-video-url="<?php echo esc_url($url); ?>"
                  data-caption="<?php echo esc_attr($attributes['showUploaderInfo'] ? $caption : ''); ?>">
                 <div class="video-thumbnail">
-                    <video src="<?php echo esc_url($url); ?>#t=0.1" preload="metadata" muted playsinline tabindex="-1"></video>
+                    <video data-src="<?php echo esc_url($url); ?>#t=0.1" preload="none" muted playsinline tabindex="-1"></video>
                     <div class="video-overlay">
                         <div class="play-button">
                             <i class="dashicons dashicons-controls-play" aria-hidden="true"></i>

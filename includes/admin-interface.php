@@ -102,7 +102,7 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                                 <td>
                                     <?php if ($aisle_album_url && $aisle_album_is_video): ?>
                                         <div class="wpu-video-preview">
-                                            <video src="<?php echo esc_url($aisle_album_url); ?>" width="100" height="100" preload="metadata" controls>
+                                            <video data-src="<?php echo esc_url($aisle_album_url); ?>" width="100" height="100" preload="none" controls>
                                                 <?php esc_html_e('Your browser does not support the video tag.', 'aisle-album'); ?>
                                             </video>
                                         </div>

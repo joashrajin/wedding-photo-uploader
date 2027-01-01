@@ -74,6 +74,49 @@ jQuery(function($) {
         }
     });
 
+    function loadVideoPreview(el) {
+        if (!el.dataset.src) {
+            return;
+        }
+        el.preload = 'metadata';
+        el.src = el.dataset.src;
+        el.removeAttribute('data-src');
+        el.load();
+    }
+
+    const videoObserver = 'IntersectionObserver' in window
+        ? new IntersectionObserver((entries, observer) => {
+            entries.forEach((entry) => {
+                if (!entry.isIntersecting) {
+                    return;
+                }
+                const item = entry.target.closest('.gallery-item');
+                if (item && item.hidden) {
+                    return;
+                }
+                observer.unobserve(entry.target);
+                loadVideoPreview(entry.target);
+            });
+        }, { rootMargin: '200px 0px' })
+        : null;
+
+    function observeVideos(scope) {
+        const root = scope ? $(scope) : $('.wedding-gallery');
+        if (videoObserver) {
+            root.find('.gallery-item[hidden] video[data-src]').each(function() {
+                videoObserver.unobserve(this);
+            });
+        }
+        root.find('.gallery-item:not([hidden]) video[data-src]').each(function() {
+            if (videoObserver) {
+                videoObserver.observe(this);
+            } else {
+                loadVideoPreview(this);
+            }
+        });
+    }
+    observeVideos();
+
     $('.wedding-gallery-container').on('click', '.filter-btn', function() {
         const type = this.dataset.filter;
         const gallery = $(this).closest('.wedding-gallery-container');
@@ -84,5 +127,6 @@ jQuery(function($) {
             this.hidden = type !== 'all' && this.dataset.type !== type;
         });
         startLightboxes();
+        observeVideos(gallery);
     });
 });

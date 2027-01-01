@@ -715,17 +715,38 @@ class Aisle_Album_Media {
 
         $type = $path ? wp_check_filetype(wp_basename($path), Aisle_Album_Form::MIME_TYPES) : array('type' => false);
         // phpcs:disable WordPress.WP.AlternativeFunctions -- Sends part of a local file, which WP_Filesystem cannot do.
-        $handle = $type['type'] && is_file($path) ? fopen($path, 'rb') : false;
+        if (!$type['type'] || !is_file($path) || !is_readable($path)) {
+            wp_die(esc_html__('File missing', 'aisle-album'), '', array('response' => 404));
+        }
+
+        $size          = (int) filesize($path);
+        $mtime         = (int) filemtime($path);
+        $etag          = sprintf('"%x-%x"', $mtime, $size);
+        $last_modified = gmdate('D, d M Y H:i:s', $mtime) . ' GMT';
+        $range         = isset($_SERVER['HTTP_RANGE']) ? sanitize_text_field(wp_unslash($_SERVER['HTTP_RANGE'])) : '';
+
+        if ($range === '' && isset($_SERVER['HTTP_IF_NONE_MATCH'])) {
+            $if_none_match = sanitize_text_field(wp_unslash($_SERVER['HTTP_IF_NONE_MATCH']));
+            if (self::etag_matches($if_none_match, $etag)) {
+                while (ob_get_level()) {
+                    ob_end_clean();
+                }
+                self::send_private_cache_headers($etag, $last_modified);
+                header('X-Content-Type-Options: nosniff');
+                status_header(304);
+                exit;
+            }
+        }
+
+        $handle = fopen($path, 'rb');
         if (!$handle) {
             wp_die(esc_html__('File missing', 'aisle-album'), '', array('response' => 404));
         }
 
-        $size  = filesize($path);
         $start = 0;
         $end   = $size - 1;
 
         // Safari only plays videos from servers that can send part of a file.
-        $range = isset($_SERVER['HTTP_RANGE']) ? sanitize_text_field(wp_unslash($_SERVER['HTTP_RANGE'])) : '';
         if (preg_match('/^bytes=(\d*)-(\d*)$/', $range, $match) && ($match[1] !== '' || $match[2] !== '')) {
             if ($match[1] === '') {
                 $start = max(0, $size - (int) $match[2]);
@@ -734,6 +755,7 @@ class Aisle_Album_Media {
                 $end   = $match[2] === '' ? $end : min($end, (int) $match[2]);
             }
             if ($start > $end) {
+                fclose($handle);
                 status_header(416);
                 header('Content-Range: bytes */' . $size);
                 exit;
@@ -745,7 +767,7 @@ class Aisle_Album_Media {
         while (ob_get_level()) {
             ob_end_clean();
         }
-        nocache_headers();
+        self::send_private_cache_headers($etag, $last_modified);
         header('Content-Type: ' . $type['type']);
         header('Content-Length: ' . ($end - $start + 1));
         header('Accept-Ranges: bytes');
@@ -759,5 +781,36 @@ class Aisle_Album_Media {
         fclose($handle);
         // phpcs:enable
         exit;
+    }
+
+    /**
+     * Allow the moderator's browser to cache private previews while keeping them out of shared caches.
+     */
+    private static function send_private_cache_headers($etag, $last_modified) {
+        header_remove('Pragma');
+        header_remove('Expires');
+        header('Cache-Control: private, max-age=3600', true);
+        header('ETag: ' . $etag);
+        header('Last-Modified: ' . $last_modified);
+    }
+
+    /**
+     * Whether an If-None-Match header matches the current ETag (weak comparison per RFC 9110).
+     */
+    private static function etag_matches($header, $etag) {
+        $header = trim($header);
+        if ($header === '*') {
+            return true;
+        }
+        foreach (explode(',', $header) as $candidate) {
+            $candidate = trim($candidate);
+            if (strpos($candidate, 'W/') === 0) {
+                $candidate = substr($candidate, 2);
+            }
+            if ($candidate === $etag) {
+                return true;
+            }
+        }
+        return false;
     }
 }
