@@ -1,43 +1,133 @@
 /* Upload Form Styles */
 .drag-drop-area {
     position: relative;
-    padding: 20px;
-    border: 2px dashed #ddd;
-    border-radius: 4px;
-    background: #f9f9f9;
+    padding: 24px 20px;
+    border: 1.5px dashed #cbd5e1;
+    border-radius: 12px;
+    background: #f8fafc;
     text-align: center;
-    transition: all 0.3s ease;
-    min-height: 150px;
+    transition: border-color 0.2s ease, background-color 0.2s ease, padding 0.2s ease;
+    min-height: 148px;
     display: flex;
     flex-direction: column;
     justify-content: center;
 }
 
+.drag-drop-area:hover {
+    background: #f1f5f9;
+    border-color: #60a5fa;
+}
+
+.drag-drop-area:focus-within {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+}
+
 .drag-drop-area.dragging {
-    background: #e9e9e9;
-    border-color: #0073aa;
+    background: #eff6ff;
+    border-color: #2563eb;
+}
+
+.drag-drop-area.is-disabled {
+    opacity: 0.6;
+    pointer-events: none;
 }
 
 .drag-drop-message {
     pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
 }
 
-.drag-drop-message .dashicons {
-    font-size: 32px;
-    width: 32px;
-    height: 32px;
-    color: #666;
-    margin-bottom: 10px;
+.wpu-drop-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background: #fff;
+    border: 1px solid rgba(226, 232, 240, 0.9);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: #2563eb;
+}
+
+.wpu-drop-icon svg {
+    width: 18px;
+    height: 18px;
+    display: block;
+}
+
+.wpu-drop-copy {
+    min-width: 0;
 }
 
 .drag-drop-message p {
-    margin: 5px 0;
-    color: #666;
+    margin: 0;
+    color: #334155;
+}
+
+.drag-drop-message .wpu-drop-title {
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.4;
+}
+
+.drag-drop-message .wpu-drop-title-compact {
+    display: none;
+}
+
+.wpu-browse-link {
+    color: #2563eb;
+    font-weight: 500;
+}
+
+.drag-drop-area:hover .wpu-browse-link {
+    text-decoration: underline;
 }
 
 .drag-drop-message p.small {
-    font-size: 0.9em;
-    opacity: 0.8;
+    margin-top: 4px;
+    font-size: 12px;
+    color: #64748b;
+    line-height: 1.4;
+}
+
+/* Compact horizontal drop bar when at least one file is staged */
+.drag-drop-area.is-compact {
+    min-height: 0;
+    padding: 14px 16px;
+    text-align: left;
+}
+
+.drag-drop-area.is-compact .drag-drop-message {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+}
+
+.drag-drop-area.is-compact .wpu-drop-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+}
+
+.drag-drop-area.is-compact .wpu-drop-title-empty {
+    display: none;
+}
+
+.drag-drop-area.is-compact .wpu-drop-title-compact {
+    display: block;
+    font-size: 13.5px;
+}
+
+.drag-drop-area.is-compact .drag-drop-message p.small {
+    margin-top: 2px;
+    font-size: 11.5px;
+    color: #94a3b8;
 }
 
 .wedding-photo-uploader input[type="file"] {
@@ -51,59 +141,253 @@
     z-index: 1;
 }
 
-.selected-files {
-    /* Above the file input that covers the drop area, so "Clear" can be clicked. */
-    position: relative;
-    z-index: 2;
-    margin-top: 10px;
-    padding: 10px;
-    background: #fff;
-    border: 1px solid #ddd;
-    border-radius: 4px;
-    max-height: 200px;
-    overflow-y: auto;
+/* Staged Media Summary & Thumbnail Grid */
+.wpu-staged-media {
+    margin-top: 16px;
 }
 
-.selected-file {
+.wpu-staged-media[hidden] {
+    display: none;
+}
+
+.wpu-staged-header {
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    padding: 8px;
-    margin: 4px 0;
-    background: #f0f0f0;
-    border-radius: 3px;
-    font-size: 0.9em;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+    font-size: 13px;
 }
 
-.selected-file .file-name {
-    flex: 1;
-    margin-right: 10px;
+.wpu-staged-summary {
+    color: #475569;
+    font-weight: 500;
+}
+
+.wpu-clear-all {
+    background: transparent;
+    border: none;
+    padding: 4px 6px;
+    margin: -4px -6px;
+    border-radius: 6px;
+    color: #64748b;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.wpu-clear-all:hover:not(:disabled) {
+    color: #0f172a;
+    background: #f1f5f9;
+}
+
+.wpu-clear-all:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.35);
+}
+
+.wpu-clear-all:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.wpu-thumb-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.wpu-thumb-card {
+    min-width: 0;
+}
+
+.wpu-thumb-media {
+    position: relative;
+    aspect-ratio: 1 / 1;
+    border-radius: 12px;
+    overflow: hidden;
+    background: #f1f5f9;
+    border: 1px solid rgba(226, 232, 240, 0.9);
+}
+
+.wpu-thumb-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.wpu-thumb-media.is-video {
+    background: #1e293b;
+    border-color: rgba(51, 65, 85, 0.65);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.wpu-video-badge {
+    width: 44px;
+    height: 44px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.15);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+}
+
+.wpu-video-badge svg {
+    width: 20px;
+    height: 20px;
+    transform: translateX(1px);
+    display: block;
+}
+
+.wpu-thumb-media.is-placeholder {
+    background: #f1f5f9;
+    color: #475569;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+
+.wpu-placeholder-icon svg {
+    width: 28px;
+    height: 28px;
+    display: block;
+    color: #64748b;
+}
+
+.wpu-placeholder-ext {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: #e2e8f0;
+    color: #334155;
+}
+
+.wpu-thumb-card.is-oversized .wpu-thumb-media {
+    border-color: #ef4444;
+    box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.25);
+}
+
+.wpu-size-badge {
+    position: absolute;
+    left: 8px;
+    bottom: 8px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(185, 28, 28, 0.92);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: 0.01em;
+    pointer-events: none;
+}
+
+.wpu-thumb-remove {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.65);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+.wpu-thumb-remove svg {
+    width: 14px;
+    height: 14px;
+    display: block;
+}
+
+.wpu-thumb-remove:hover:not(:disabled) {
+    background: rgba(15, 23, 42, 0.88);
+}
+
+.wpu-thumb-remove:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px #fff, 0 0 0 4px #2563eb;
+}
+
+.wpu-thumb-remove:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.wpu-thumb-caption {
+    margin: 6px 0 0;
+    font-size: 11.5px;
+    color: #64748b;
+    line-height: 1.35;
+    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
-.selected-file .file-size {
-    color: #666;
-    font-size: 0.9em;
+.wpu-thumb-warning {
+    margin: 2px 0 0;
+    font-size: 11px;
+    color: #b91c1c;
+    line-height: 1.3;
+    font-weight: 500;
 }
 
-.clear-files {
-    display: block;
+.wpu-add-more-tile {
     width: 100%;
-    margin-top: 10px;
-    padding: 5px;
-    background: #f44336;
-    color: white;
-    border: none;
-    border-radius: 3px;
+    aspect-ratio: 1 / 1;
+    padding: 8px;
+    border-radius: 12px;
+    border: 1.5px dashed #cbd5e1;
+    background: rgba(248, 250, 252, 0.65);
+    color: #64748b;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 500;
     cursor: pointer;
-    font-size: 0.9em;
-    transition: background 0.3s;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.clear-files:hover {
-    background: #d32f2f;
+.wpu-add-more-tile svg {
+    width: 20px;
+    height: 20px;
+    display: block;
+}
+
+.wpu-add-more-tile:hover:not(:disabled) {
+    background: rgba(241, 245, 249, 0.9);
+    border-color: #60a5fa;
+    color: #2563eb;
+}
+
+.wpu-add-more-tile:focus-visible {
+    outline: none;
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+}
+
+.wpu-add-more-tile:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
 }
 
 /* Progress Bar Styles */
@@ -271,14 +555,19 @@
 
 /* Drag & drop area refinements (additive over existing .drag-drop-area). */
 .wedding-photo-uploader .drag-drop-area {
-    border-radius: 10px;
-    border-color: #cfcfd8;
-    background: #fafafb;
+    border-radius: 12px;
+    border-color: #cbd5e1;
+    background: rgba(248, 250, 252, 0.75);
+}
+
+.wedding-photo-uploader .drag-drop-area:hover {
+    border-color: #60a5fa;
+    background: #f8fafc;
 }
 
 .wedding-photo-uploader .drag-drop-area.dragging {
-    border-color: #2271b1;
-    background: #eef5fb;
+    border-color: #2563eb;
+    background: #eff6ff;
 }
 
 /* Refined, theme-agnostic submit button (overrides legacy #0073aa). */
@@ -360,11 +649,9 @@
 }
 
 @media (max-width: 480px) {
-    
-    .selected-file {
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 5px;
+    .wpu-thumb-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
     }
 }
 

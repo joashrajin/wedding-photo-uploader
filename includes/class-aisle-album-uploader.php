@@ -81,12 +81,15 @@ class Aisle_Album_Form {
         $max_photo  = $this->get_max_file_size($settings, 'photo');
         $max_video  = $this->get_max_file_size($settings, 'video');
 
+        $max_files  = $this->get_max_files($settings);
+
         wp_enqueue_style('aisle-album');
         wp_enqueue_script('aisle-album-form');
         wp_localize_script('aisle-album-form', 'aisleAlbum', array(
             'ajaxUrl'       => admin_url('admin-ajax.php'),
             'maxPhotoBytes' => $max_photo,
             'maxVideoBytes' => $max_video,
+            'maxFiles'      => $max_files,
         ));
 
         $styles = array();
@@ -151,22 +154,39 @@ class Aisle_Album_Form {
                     <label for="photo_upload"><?php esc_html_e('Select Photos & Videos *', 'aisle-album'); ?></label>
                     <div class="drag-drop-area">
                         <div class="drag-drop-message">
-                            <i class="dashicons dashicons-upload" aria-hidden="true"></i>
-                            <p><?php esc_html_e('Drag & drop photos and videos here or click to select', 'aisle-album'); ?></p>
-                            <p class="small"><?php
-                                echo esc_html(sprintf(
-                                    /* translators: 1: list of file extensions, 2: photo size limit such as "20 MB", 3: video size limit, 4: number of files */
-                                    __('Accepted formats: %1$s (Photos: max %2$s, Videos: max %3$s, %4$d files max)', 'aisle-album'),
-                                    implode(', ', $extensions),
-                                    size_format($max_photo),
-                                    size_format($max_video),
-                                    $this->get_max_files($settings)
-                                ));
-                            ?></p>
+                            <span class="wpu-drop-icon" aria-hidden="true">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                                    <path d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5" />
+                                </svg>
+                            </span>
+                            <div class="wpu-drop-copy">
+                                <p class="wpu-drop-title wpu-drop-title-empty"><?php esc_html_e('Drag & drop photos and videos here or click to select', 'aisle-album'); ?></p>
+                                <p class="wpu-drop-title wpu-drop-title-compact"><?php
+                                    echo wp_kses(
+                                        sprintf(
+                                            /* translators: %s: clickable-styled "browse files" span */
+                                            __('Drop more photos or videos here, or %s', 'aisle-album'),
+                                            '<span class="wpu-browse-link">' . esc_html__('browse files', 'aisle-album') . '</span>'
+                                        ),
+                                        array('span' => array('class' => array()))
+                                    );
+                                ?></p>
+                                <p class="small"><?php
+                                    echo esc_html(sprintf(
+                                        /* translators: 1: list of file extensions, 2: photo size limit such as "20 MB", 3: video size limit, 4: number of files */
+                                        __('Accepted formats: %1$s (Photos: max %2$s, Videos: max %3$s, %4$d files max)', 'aisle-album'),
+                                        implode(', ', $extensions),
+                                        size_format($max_photo),
+                                        size_format($max_video),
+                                        $max_files
+                                    ));
+                                ?></p>
+                            </div>
                         </div>
                         <input type="file" id="photo_upload" name="photo_upload[]" multiple
-                               accept="<?php echo esc_attr($this->get_accept_attribute($extensions)); ?>" required>
+                               accept="<?php echo esc_attr($this->get_accept_attribute($extensions)); ?>">
                     </div>
+                    <div class="wpu-staged-media" id="wpu-staged-media" hidden></div>
                 </div>
 
                 <div class="wpu-extra-field" aria-hidden="true">
