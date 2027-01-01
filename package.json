@@ -38,8 +38,6 @@
     "@babel/runtime": "^7.26.10",
     "ws": "^8.16.0",
     "cross-spawn": "^7.0.5",
-    "@humanwhocodes/config-array": "@eslint/config-array@^1.0.0",
-    "@humanwhocodes/object-schema": "@eslint/object-schema@^1.0.0",
     "inflight": "npm:lru-cache@^10.2.0",
     "svgo": "^3.2.0",
     "postcss-markdown": "^0.37.0",
