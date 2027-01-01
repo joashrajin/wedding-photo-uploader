@@ -149,11 +149,11 @@ class Aisle_Album_Form {
 
                 <div class="form-group">
                     <label for="photo_upload"><?php esc_html_e('Select Photos & Videos *', 'aisle-album'); ?></label>
-                    <div class="drag-drop-area">
-                        <div class="drag-drop-message">
+                    <label for="photo_upload" class="drag-drop-area">
+                        <span class="drag-drop-message">
                             <i class="dashicons dashicons-upload" aria-hidden="true"></i>
-                            <p><?php esc_html_e('Drag & drop photos and videos here or click to select', 'aisle-album'); ?></p>
-                            <p class="small"><?php
+                            <span class="drag-drop-text"><?php esc_html_e('Drag & drop photos and videos here or click to select', 'aisle-album'); ?></span>
+                            <span class="drag-drop-text small"><?php
                                 echo esc_html(sprintf(
                                     /* translators: 1: list of file extensions, 2: photo size limit such as "20 MB", 3: video size limit, 4: number of files */
                                     __('Accepted formats: %1$s (Photos: max %2$s, Videos: max %3$s, %4$d files max)', 'aisle-album'),
@@ -162,11 +162,11 @@ class Aisle_Album_Form {
                                     size_format($max_video),
                                     $this->get_max_files($settings)
                                 ));
-                            ?></p>
-                        </div>
+                            ?></span>
+                        </span>
                         <input type="file" id="photo_upload" name="photo_upload[]" multiple
                                accept="<?php echo esc_attr($this->get_accept_attribute($extensions)); ?>" required>
-                    </div>
+                    </label>
                 </div>
 
                 <div class="wpu-extra-field" aria-hidden="true">

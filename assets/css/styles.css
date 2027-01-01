@@ -1,3 +1,9 @@
+:root {
+    --wpu-focus-color: #2271b1;
+    --wpu-focus-width: 2px;
+    --wpu-focus-offset: 2px;
+}
+
 /* Upload Form Styles */
 .drag-drop-area {
     position: relative;
@@ -6,11 +12,12 @@
     border-radius: 4px;
     background: #f9f9f9;
     text-align: center;
-    transition: all 0.3s ease;
+    transition: border-color 0.3s ease, background-color 0.3s ease;
     min-height: 150px;
     display: flex;
     flex-direction: column;
     justify-content: center;
+    cursor: pointer;
 }
 
 .drag-drop-area.dragging {
@@ -18,7 +25,20 @@
     border-color: #0073aa;
 }
 
+.drag-drop-area:has(#photo_upload:focus-visible) {
+    outline: var(--wpu-focus-width) solid var(--wpu-focus-color);
+    outline-offset: var(--wpu-focus-offset);
+}
+
+@supports not selector(:has(*)) {
+    .drag-drop-area:focus-within {
+        outline: var(--wpu-focus-width) solid var(--wpu-focus-color);
+        outline-offset: var(--wpu-focus-offset);
+    }
+}
+
 .drag-drop-message {
+    display: block;
     pointer-events: none;
 }
 
@@ -30,31 +50,32 @@
     margin-bottom: 10px;
 }
 
-.drag-drop-message p {
+.drag-drop-message p,
+.drag-drop-message .drag-drop-text {
+    display: block;
     margin: 5px 0;
     color: #666;
 }
 
-.drag-drop-message p.small {
+.drag-drop-message p.small,
+.drag-drop-message .drag-drop-text.small {
     font-size: 0.9em;
     opacity: 0.8;
 }
 
 .wedding-photo-uploader input[type="file"] {
     position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    opacity: 0;
-    cursor: pointer;
-    z-index: 1;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
 }
 
 .selected-files {
-    /* Above the file input that covers the drop area, so "Clear" can be clicked. */
-    position: relative;
-    z-index: 2;
     margin-top: 10px;
     padding: 10px;
     background: #fff;
@@ -104,6 +125,11 @@
 
 .clear-files:hover {
     background: #d32f2f;
+}
+
+.clear-files:focus-visible {
+    outline: var(--wpu-focus-width) solid var(--wpu-focus-color);
+    outline-offset: var(--wpu-focus-offset);
 }
 
 /* Progress Bar Styles */
@@ -246,7 +272,7 @@
     margin-bottom: 20px;
 }
 
-.wedding-photo-uploader .form-group > label {
+.wedding-photo-uploader .form-group > label:not(.drag-drop-area) {
     display: block;
     margin-bottom: 8px;
     font-weight: 600;
@@ -260,13 +286,17 @@
     border-radius: 8px;
     font-size: 15px;
     line-height: 1.4;
-    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    transition: border-color 0.15s ease;
 }
 
 .wedding-photo-uploader .form-group input[type="text"]:focus {
-    border-color: #2271b1;
-    outline: none;
-    box-shadow: 0 0 0 3px rgba(34, 113, 177, 0.18);
+    border-color: var(--wpu-focus-color);
+}
+
+.wedding-photo-uploader .form-group input[type="text"]:focus-visible {
+    border-color: var(--wpu-focus-color);
+    outline: var(--wpu-focus-width) solid var(--wpu-focus-color);
+    outline-offset: var(--wpu-focus-offset);
 }
 
 /* Drag & drop area refinements (additive over existing .drag-drop-area). */
@@ -305,8 +335,8 @@
 }
 
 .wedding-photo-uploader .wpu-submit-button:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 3px rgba(34, 113, 177, 0.45);
+    outline: var(--wpu-focus-width) solid var(--wpu-focus-color);
+    outline-offset: var(--wpu-focus-offset);
 }
 
 /* Status banner — the rendered element is #upload-messages.wpu-status-message,
