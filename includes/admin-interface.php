@@ -18,19 +18,54 @@ $aisle_album_tabs = array(
     'rejected' => array('label' => __('Rejected', 'aisle-album'), 'empty' => __('No rejected media.', 'aisle-album')),
 );
 
-// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only chooses which tab to show.
-$aisle_album_tab = isset($_GET['tab']) ? sanitize_key($_GET['tab']) : 'pending';
+// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Only chooses which tab and page to show.
+$aisle_album_tab   = isset($_GET['tab']) ? sanitize_key($_GET['tab']) : 'pending';
+$aisle_album_paged = isset($_GET['paged']) ? max(1, absint($_GET['paged'])) : 1;
+// phpcs:enable
 if (!isset($aisle_album_tabs[$aisle_album_tab])) {
     $aisle_album_tab = 'pending';
 }
 
+$aisle_album_per_page = self::PER_PAGE;
+
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table; moderators need current data.
-$aisle_album_counts = $wpdb->get_results("SELECT status, COUNT(*) AS total FROM {$wpdb->prefix}aisle_album_uploads GROUP BY status", OBJECT_K);
-$aisle_album_items  = $wpdb->get_results($wpdb->prepare(
-    "SELECT * FROM {$wpdb->prefix}aisle_album_uploads WHERE status = %s ORDER BY date_uploaded DESC, id DESC",
-    $aisle_album_tab
-));
+$aisle_album_counts      = $wpdb->get_results("SELECT status, COUNT(*) AS total FROM {$wpdb->prefix}aisle_album_uploads GROUP BY status", OBJECT_K);
+$aisle_album_total_items = absint($aisle_album_counts[$aisle_album_tab]->total ?? 0);
+$aisle_album_total_pages = max(1, (int) ceil($aisle_album_total_items / $aisle_album_per_page));
+$aisle_album_paged       = min($aisle_album_paged, $aisle_album_total_pages);
+$aisle_album_offset      = ($aisle_album_paged - 1) * $aisle_album_per_page;
+$aisle_album_items       = $aisle_album_total_items > 0
+    ? $wpdb->get_results($wpdb->prepare(
+        "SELECT * FROM {$wpdb->prefix}aisle_album_uploads WHERE status = %s ORDER BY date_uploaded DESC, id DESC LIMIT %d OFFSET %d",
+        $aisle_album_tab,
+        $aisle_album_per_page,
+        $aisle_album_offset
+    ))
+    : array();
 // phpcs:enable
+
+if (!empty($aisle_album_items)) {
+    // Load all attachments and their metadata for this page in one batch instead of per row.
+    $aisle_album_image_ids = array_filter(array_map('intval', wp_list_pluck($aisle_album_items, 'image_id')));
+    if ($aisle_album_image_ids) {
+        _prime_post_caches($aisle_album_image_ids, false, true);
+    }
+}
+
+$aisle_album_pagination = '';
+if ($aisle_album_total_pages > 1) {
+    $aisle_album_pagination = paginate_links(array(
+        'base'      => add_query_arg(array(
+            'page' => self::PAGE,
+            'tab'  => $aisle_album_tab,
+        ), admin_url('admin.php')) . '%_%',
+        'format'    => '&paged=%#%',
+        'prev_text' => __('&laquo;', 'aisle-album'),
+        'next_text' => __('&raquo;', 'aisle-album'),
+        'total'     => $aisle_album_total_pages,
+        'current'   => $aisle_album_paged,
+    ));
+}
 ?>
 
 <div class="wrap">
@@ -55,6 +90,7 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
             <form method="post" action="" id="wpu-bulk-form">
                 <?php wp_nonce_field('aisle_album_bulk', 'bulk_nonce'); ?>
                 <input type="hidden" name="current_tab" value="<?php echo esc_attr($aisle_album_tab); ?>">
+                <input type="hidden" name="paged" value="<?php echo esc_attr($aisle_album_paged); ?>">
 
                 <div class="tablenav top">
                     <div class="alignleft actions bulkactions">
@@ -71,6 +107,18 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                         </select>
                         <input type="submit" class="button action" value="<?php esc_attr_e('Apply', 'aisle-album'); ?>">
                     </div>
+                    <?php if ($aisle_album_pagination): ?>
+                        <div class="tablenav-pages">
+                            <span class="displaying-num">
+                                <?php
+                                /* translators: %s: number of items */
+                                echo esc_html(sprintf(_n('%s item', '%s items', $aisle_album_total_items, 'aisle-album'), number_format_i18n($aisle_album_total_items)));
+                                ?>
+                            </span>
+                            <span class="pagination-links"><?php echo wp_kses_post($aisle_album_pagination); ?></span>
+                        </div>
+                    <?php endif; ?>
+                    <br class="clear">
                 </div>
 
                 <table class="wp-list-table widefat fixed striped">
@@ -90,9 +138,11 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                     </thead>
                     <tbody>
                         <?php
+                        $aisle_album_preview_nonce = wp_create_nonce('aisle_album_preview');
                         foreach ($aisle_album_items as $aisle_album_item):
                             $aisle_album_is_video = $aisle_album_item->file_type === 'video';
-                            $aisle_album_url      = $this->get_media_url($aisle_album_item);
+                            $aisle_album_media    = $this->get_media_urls($aisle_album_item, $aisle_album_preview_nonce, !$aisle_album_is_video);
+                            $aisle_album_url      = $aisle_album_media['url'];
                             ?>
                             <tr>
                                 <th scope="row" class="check-column">
@@ -108,7 +158,7 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                                         </div>
                                     <?php elseif ($aisle_album_url): ?>
                                         <a href="<?php echo esc_url($aisle_album_url); ?>" class="wpu-thumbnail-preview">
-                                            <img src="<?php echo esc_url($this->get_media_url($aisle_album_item, true)); ?>" width="150" height="150" loading="lazy"
+                                            <img src="<?php echo esc_url($aisle_album_media['thumbnail']); ?>" width="150" height="150" loading="lazy"
                                                  alt="<?php
                                                     /* translators: %s: Uploader's name */
                                                     echo esc_attr(sprintf(__('Photo by %s', 'aisle-album'), $aisle_album_item->uploader_name));
@@ -136,12 +186,16 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                                             && ($aisle_album_action === 'approve' || !Aisle_Album_Media::is_exposed($aisle_album_item->image_id))) {
                                             continue;
                                         }
-                                        $aisle_album_link = add_query_arg(array(
-                                            'page'     => 'aisle-album',
+                                        $aisle_album_link_args = array(
+                                            'page'     => self::PAGE,
                                             'tab'      => $aisle_album_tab,
                                             'action'   => $aisle_album_action,
                                             'photo_id' => $aisle_album_item->id,
-                                        ), admin_url('admin.php'));
+                                        );
+                                        if ($aisle_album_paged > 1) {
+                                            $aisle_album_link_args['paged'] = $aisle_album_paged;
+                                        }
+                                        $aisle_album_link = add_query_arg($aisle_album_link_args, admin_url('admin.php'));
                                         ?>
                                         <a href="<?php echo esc_url(wp_nonce_url($aisle_album_link, 'aisle_album_item')); ?>"
                                            class="button <?php echo $aisle_album_action === 'approve' ? 'button-primary' : 'button-secondary'; ?>">
@@ -153,6 +207,21 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                         <?php endforeach; ?>
                     </tbody>
                 </table>
+
+                <?php if ($aisle_album_pagination): ?>
+                    <div class="tablenav bottom">
+                        <div class="tablenav-pages">
+                            <span class="displaying-num">
+                                <?php
+                                /* translators: %s: number of items */
+                                echo esc_html(sprintf(_n('%s item', '%s items', $aisle_album_total_items, 'aisle-album'), number_format_i18n($aisle_album_total_items)));
+                                ?>
+                            </span>
+                            <span class="pagination-links"><?php echo wp_kses_post($aisle_album_pagination); ?></span>
+                        </div>
+                        <br class="clear">
+                    </div>
+                <?php endif; ?>
             </form>
         <?php endif; ?>
     </div>

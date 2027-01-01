@@ -13,6 +13,7 @@ if (!defined('ABSPATH')) {
 class Aisle_Album_Admin {
     const PAGE          = 'aisle-album';
     const SETTINGS_PAGE = 'aisle-album-settings';
+    const PER_PAGE      = 50;
 
     /**
      * Hook suffixes of the plugin's admin screens.
@@ -98,17 +99,19 @@ class Aisle_Album_Admin {
 
         $action = sanitize_key($_GET['action']);
         $tab    = isset($_GET['tab']) ? sanitize_key($_GET['tab']) : 'pending';
+        $paged  = isset($_GET['paged']) ? max(1, absint($_GET['paged'])) : 1;
         if (!in_array($action, array('approve', 'reject'), true)) {
             wp_die(esc_html__('Invalid action', 'aisle-album'));
         }
 
-        $outcomes = $this->apply_to_all($action, array(absint($_GET['photo_id'])), $tab);
+        $outcomes = $this->apply_to_all($action, array(absint($_GET['photo_id'])), $tab, $paged);
 
-        // From the pending tab, follow the item to its new tab.
+        // From the pending tab, follow the item to its new tab on page 1.
         if (!$outcomes['failed'] && $tab === 'pending') {
-            $tab = $action === 'approve' ? 'approved' : 'rejected';
+            $tab   = $action === 'approve' ? 'approved' : 'rejected';
+            $paged = 1;
         }
-        $this->redirect($tab, $action, $outcomes);
+        $this->redirect($tab, $action, $outcomes, $paged);
     }
 
     /**
@@ -124,16 +127,17 @@ class Aisle_Album_Admin {
 
         $action = sanitize_key($_POST['bulk_action']);
         $tab    = isset($_POST['current_tab']) ? sanitize_key($_POST['current_tab']) : 'pending';
+        $paged  = isset($_POST['paged']) ? max(1, absint($_POST['paged'])) : 1;
         $ids    = isset($_POST['photo_ids']) ? array_filter(array_map('absint', (array) $_POST['photo_ids'])) : array();
 
         if (!in_array($action, array('approve', 'reject', 'delete'), true)) {
-            $this->redirect($tab, 'no_action');
+            $this->redirect($tab, 'no_action', array(), $paged);
         }
         if (!$ids) {
-            $this->redirect($tab, 'no_items');
+            $this->redirect($tab, 'no_items', array(), $paged);
         }
 
-        $this->redirect($tab, $action, $this->apply_to_all($action, $ids, $tab));
+        $this->redirect($tab, $action, $this->apply_to_all($action, $ids, $tab, $paged), $paged);
     }
 
     /**
@@ -141,10 +145,10 @@ class Aisle_Album_Admin {
      *
      * @return int[] How many items had each outcome of apply_action().
      */
-    private function apply_to_all($action, $ids, $tab) {
+    private function apply_to_all($action, $ids, $tab, $paged = 1) {
         $outcomes = array('count' => 0, 'failed' => 0, 'exposed' => 0);
         if (Aisle_Album_Activator::is_upgrading()) {
-            $this->redirect($tab, 'busy');
+            $this->redirect($tab, 'busy', array(), $paged);
         }
         foreach ($ids as $id) {
             $outcomes[$this->apply_action($action, $id)]++;
@@ -158,12 +162,16 @@ class Aisle_Album_Admin {
         }
     }
 
-    private function redirect($tab, $result, $outcomes = array()) {
-        wp_safe_redirect(add_query_arg(array_merge(array(
+    private function redirect($tab, $result, $outcomes = array(), $paged = 1) {
+        $args = array(
             'page'   => self::PAGE,
             'tab'    => $tab,
             'result' => $result,
-        ), $outcomes), admin_url('admin.php')));
+        );
+        if ($paged > 1) {
+            $args['paged'] = $paged;
+        }
+        wp_safe_redirect(add_query_arg(array_merge($args, $outcomes), admin_url('admin.php')));
         exit;
     }
 
@@ -364,26 +372,46 @@ class Aisle_Album_Admin {
     }
 
     /**
-     * Address of an item's file for moderators. The web server does not hand out
-     * unapproved files, so those come from send_preview().
+     * Full and thumbnail addresses of an item's file for moderators. The web server does
+     * not hand out unapproved files, so those come from send_preview().
      *
-     * @return string Empty if the file is missing.
+     * @param object $item          Row from the uploads table.
+     * @param string $preview_nonce Nonce for the aisle_album_preview AJAX action.
+     * @param bool   $need_thumb    Whether a thumbnail URL is needed (photos only).
+     * @return array{url: string, thumbnail: string}
      */
-    private function get_media_url($item, $thumbnail = false) {
+    private function get_media_urls($item, $preview_nonce = '', $need_thumb = true) {
         $file = get_attached_file($item->image_id);
         if (!$file) {
-            return '';
+            return array('url' => '', 'thumbnail' => '');
         }
         if (!Aisle_Album_Media::is_private_path($file)) {
-            $image = $thumbnail ? wp_get_attachment_image_url($item->image_id, 'thumbnail') : '';
-            return (string) ($image ? $image : wp_get_attachment_url($item->image_id));
+            $full  = (string) wp_get_attachment_url($item->image_id);
+            $thumb = '';
+            if ($need_thumb) {
+                $image = wp_get_attachment_image_url($item->image_id, 'thumbnail');
+                $thumb = (string) ($image ? $image : $full);
+            }
+            return array('url' => $full, 'thumbnail' => $thumb);
         }
-        return add_query_arg(array(
-            'action'      => 'aisle_album_preview',
-            'photo_id'    => $item->id,
-            'thumbnail'   => $thumbnail ? 1 : 0,
-            '_ajax_nonce' => wp_create_nonce('aisle_album_preview'),
-        ), admin_url('admin-ajax.php'));
+        if ($preview_nonce === '') {
+            $preview_nonce = wp_create_nonce('aisle_album_preview');
+        }
+        $ajax_url = admin_url('admin-ajax.php');
+        return array(
+            'url'       => add_query_arg(array(
+                'action'      => 'aisle_album_preview',
+                'photo_id'    => $item->id,
+                'thumbnail'   => 0,
+                '_ajax_nonce' => $preview_nonce,
+            ), $ajax_url),
+            'thumbnail' => $need_thumb ? add_query_arg(array(
+                'action'      => 'aisle_album_preview',
+                'photo_id'    => $item->id,
+                'thumbnail'   => 1,
+                '_ajax_nonce' => $preview_nonce,
+            ), $ajax_url) : '',
+        );
     }
 
     /**
