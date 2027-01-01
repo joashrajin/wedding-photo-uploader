@@ -13,6 +13,7 @@ if (!defined('ABSPATH')) {
 class Aisle_Album_Admin {
     const PAGE          = 'aisle-album';
     const SETTINGS_PAGE = 'aisle-album-settings';
+    const PER_PAGE      = 20;
 
     /**
      * Hook suffixes of the plugin's admin screens.
@@ -34,6 +35,7 @@ class Aisle_Album_Admin {
         add_action('admin_init', array($this, 'suggest_privacy_policy'));
         add_action('delete_attachment', array($this, 'forget_attachment'));
         add_action('wp_ajax_aisle_album_preview', array($this, 'send_preview'));
+        add_action('wp_ajax_aisle_album_moderate', array($this, 'handle_ajax_action'));
         add_filter('ajax_query_attachments_args', array($this, 'leave_out_unapproved'));
         add_action('pre_get_posts', array($this, 'leave_out_unapproved_in_list'));
     }
@@ -49,12 +51,33 @@ class Aisle_Album_Admin {
         wp_enqueue_style('aisle-album-admin', AISLE_ALBUM_URL . 'assets/css/admin.css', array(), AISLE_ALBUM_VERSION);
         wp_enqueue_script('aisle-album-admin', AISLE_ALBUM_URL . 'assets/js/admin.js', array('jquery'), AISLE_ALBUM_VERSION, true);
         wp_localize_script('aisle-album-admin', 'aisleAlbumAdmin', array(
+            'ajaxUrl'  => admin_url('admin-ajax.php'),
+            'nonce'    => wp_create_nonce('aisle_album_item'),
             'noAction' => __('Please select a bulk action.', 'aisle-album'),
             'noItems'  => __('Please select at least one item.', 'aisle-album'),
             'confirm'  => array(
                 'approve' => __('Are you sure you want to approve the selected items?', 'aisle-album'),
                 'reject'  => __('Are you sure you want to reject the selected items?', 'aisle-album'),
                 'delete'  => __('Are you sure you want to delete the selected items? This action cannot be undone.', 'aisle-album'),
+            ),
+            'i18n'     => array(
+                'approve'        => __('Approve', 'aisle-album'),
+                'reject'         => __('Reject', 'aisle-album'),
+                'approving'      => __('Approving…', 'aisle-album'),
+                'rejecting'      => __('Rejecting…', 'aisle-album'),
+                'photo'          => __('Photo', 'aisle-album'),
+                'video'          => __('Video', 'aisle-album'),
+                'fileMissing'    => __('File missing', 'aisle-album'),
+                /* translators: 1: current item index, 2: total items on this page */
+                'positionOf'     => __('%1$d of %2$d', 'aisle-album'),
+                'networkError'   => __('Request failed. Please try again.', 'aisle-album'),
+                'dismissNotice'  => __('Dismiss this notice.', 'aisle-album'),
+                'emptyPending'   => __('Nothing is waiting for review.', 'aisle-album'),
+                'emptyApproved'  => __('No approved media.', 'aisle-album'),
+                'emptyRejected'  => __('No rejected media.', 'aisle-album'),
+                'emptyFiltered'  => __('No media matches your current filters.', 'aisle-album'),
+                'pageCleared'    => __('All items on this page have been reviewed.', 'aisle-album'),
+                'loadMore'       => __('Load remaining items', 'aisle-album'),
             ),
         ));
     }
@@ -96,19 +119,74 @@ class Aisle_Album_Admin {
         $this->require_permission();
         check_admin_referer('aisle_album_item');
 
-        $action = sanitize_key($_GET['action']);
-        $tab    = isset($_GET['tab']) ? sanitize_key($_GET['tab']) : 'pending';
+        $action  = sanitize_key($_GET['action']);
+        $tab     = isset($_GET['tab']) ? sanitize_key($_GET['tab']) : 'pending';
+        $filters = $this->get_query_filters($_GET);
         if (!in_array($action, array('approve', 'reject'), true)) {
             wp_die(esc_html__('Invalid action', 'aisle-album'));
         }
 
-        $outcomes = $this->apply_to_all($action, array(absint($_GET['photo_id'])), $tab);
+        $outcomes = $this->apply_to_all($action, array(absint($_GET['photo_id'])), $tab, $filters);
 
-        // From the pending tab, follow the item to its new tab.
-        if (!$outcomes['failed'] && $tab === 'pending') {
-            $tab = $action === 'approve' ? 'approved' : 'rejected';
+        $this->redirect($tab, $action, $outcomes, $filters);
+    }
+
+    /**
+     * Approve or reject one item via admin-ajax.php without leaving the active tab.
+     */
+    public function handle_ajax_action() {
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(array(
+                'outcome' => 'forbidden',
+                'message' => __('You do not have sufficient permissions to access this page.', 'aisle-album'),
+            ), 403);
         }
-        $this->redirect($tab, $action, $outcomes);
+
+        if (!check_ajax_referer('aisle_album_item', 'nonce', false)) {
+            wp_send_json_error(array(
+                'outcome' => 'invalid_nonce',
+                'message' => __('Your session expired. Please refresh the page and try again.', 'aisle-album'),
+            ), 403);
+        }
+
+        $action   = isset($_POST['moderation_action']) ? sanitize_key(wp_unslash($_POST['moderation_action'])) : '';
+        $photo_id = isset($_POST['photo_id']) ? absint($_POST['photo_id']) : 0;
+
+        if (!in_array($action, array('approve', 'reject'), true) || !$photo_id) {
+            wp_send_json_error(array(
+                'outcome' => 'invalid',
+                'message' => __('Invalid action', 'aisle-album'),
+            ), 400);
+        }
+
+        if (Aisle_Album_Activator::is_upgrading()) {
+            wp_send_json_error(array(
+                'outcome' => 'busy',
+                'message' => $this->get_notice_message('busy', 0),
+                'counts'  => $this->get_status_counts(),
+            ));
+        }
+
+        $outcome = $this->apply_action($action, $photo_id);
+        $counts  = $this->get_status_counts();
+
+        if ($outcome === 'count') {
+            wp_send_json_success(array(
+                'outcome'  => 'count',
+                'action'   => $action,
+                'photo_id' => $photo_id,
+                'counts'   => $counts,
+                'message'  => $this->get_notice_message($action, 1),
+            ));
+        }
+
+        wp_send_json_error(array(
+            'outcome'  => $outcome,
+            'action'   => $action,
+            'photo_id' => $photo_id,
+            'counts'   => $counts,
+            'message'  => $this->get_notice_message($outcome, 1),
+        ));
     }
 
     /**
@@ -122,18 +200,19 @@ class Aisle_Album_Admin {
         $this->require_permission();
         check_admin_referer('aisle_album_bulk', 'bulk_nonce');
 
-        $action = sanitize_key($_POST['bulk_action']);
-        $tab    = isset($_POST['current_tab']) ? sanitize_key($_POST['current_tab']) : 'pending';
-        $ids    = isset($_POST['photo_ids']) ? array_filter(array_map('absint', (array) $_POST['photo_ids'])) : array();
+        $action  = sanitize_key($_POST['bulk_action']);
+        $tab     = isset($_POST['current_tab']) ? sanitize_key($_POST['current_tab']) : 'pending';
+        $filters = $this->get_query_filters($_POST);
+        $ids     = isset($_POST['photo_ids']) ? array_filter(array_map('absint', (array) $_POST['photo_ids'])) : array();
 
         if (!in_array($action, array('approve', 'reject', 'delete'), true)) {
-            $this->redirect($tab, 'no_action');
+            $this->redirect($tab, 'no_action', array(), $filters);
         }
         if (!$ids) {
-            $this->redirect($tab, 'no_items');
+            $this->redirect($tab, 'no_items', array(), $filters);
         }
 
-        $this->redirect($tab, $action, $this->apply_to_all($action, $ids, $tab));
+        $this->redirect($tab, $action, $this->apply_to_all($action, $ids, $tab, $filters), $filters);
     }
 
     /**
@@ -141,15 +220,66 @@ class Aisle_Album_Admin {
      *
      * @return int[] How many items had each outcome of apply_action().
      */
-    private function apply_to_all($action, $ids, $tab) {
+    private function apply_to_all($action, $ids, $tab, $filters = array()) {
         $outcomes = array('count' => 0, 'failed' => 0, 'exposed' => 0);
         if (Aisle_Album_Activator::is_upgrading()) {
-            $this->redirect($tab, 'busy');
+            $this->redirect($tab, 'busy', array(), $filters);
         }
         foreach ($ids as $id) {
             $outcomes[$this->apply_action($action, $id)]++;
         }
         return $outcomes;
+    }
+
+    /**
+     * Extract active moderation queue filter and pagination parameters.
+     *
+     * @param array $source $_GET or $_POST array.
+     * @return array
+     */
+    private function get_query_filters($source) {
+        $filters = array();
+
+        if (isset($source['media_type'])) {
+            $media_type = sanitize_key(wp_unslash($source['media_type']));
+            if (in_array($media_type, array('photo', 'video'), true)) {
+                $filters['media_type'] = $media_type;
+            }
+        }
+
+        if (isset($source['s'])) {
+            $search = trim(sanitize_text_field(wp_unslash($source['s'])));
+            if ($search !== '') {
+                $filters['s'] = $search;
+            }
+        }
+
+        if (isset($source['paged'])) {
+            $paged = absint($source['paged']);
+            if ($paged > 1) {
+                $filters['paged'] = $paged;
+            }
+        }
+
+        return $filters;
+    }
+
+    /**
+     * Count uploads per moderation status.
+     *
+     * @return int[]
+     */
+    private function get_status_counts() {
+        global $wpdb;
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table; moderators need current data.
+        $rows = $wpdb->get_results("SELECT status, COUNT(*) AS total FROM {$wpdb->prefix}aisle_album_uploads GROUP BY status", OBJECT_K);
+
+        return array(
+            'pending'  => absint($rows['pending']->total ?? 0),
+            'approved' => absint($rows['approved']->total ?? 0),
+            'rejected' => absint($rows['rejected']->total ?? 0),
+        );
     }
 
     private function require_permission() {
@@ -158,12 +288,12 @@ class Aisle_Album_Admin {
         }
     }
 
-    private function redirect($tab, $result, $outcomes = array()) {
+    private function redirect($tab, $result, $outcomes = array(), $filters = array()) {
         wp_safe_redirect(add_query_arg(array_merge(array(
             'page'   => self::PAGE,
             'tab'    => $tab,
             'result' => $result,
-        ), $outcomes), admin_url('admin.php')));
+        ), $filters, $outcomes), admin_url('admin.php')));
         exit;
     }
 
@@ -300,6 +430,47 @@ class Aisle_Album_Admin {
     }
 
     /**
+     * Format a moderation notice message shared by server redirects and AJAX responses.
+     *
+     * @param string $type  Message key ('approve', 'reject', 'delete', 'busy', 'no_action', 'no_items', 'failed', 'exposed').
+     * @param int    $count Number of affected items.
+     * @return string
+     */
+    private function get_notice_message($type, $count = 0) {
+        switch ($type) {
+            case 'approve':
+                /* translators: %d: number of items */
+                return sprintf(_n('%d item approved.', '%d items approved.', $count, 'aisle-album'), $count);
+            case 'reject':
+                /* translators: %d: number of items */
+                return sprintf(_n('%d item rejected.', '%d items rejected.', $count, 'aisle-album'), $count);
+            case 'delete':
+                /* translators: %d: number of items */
+                return sprintf(_n('%d item deleted.', '%d items deleted.', $count, 'aisle-album'), $count);
+            case 'busy':
+                return __('Your earlier uploads are still being updated. Please try again in a few minutes.', 'aisle-album');
+            case 'no_action':
+                return __('Please select a bulk action.', 'aisle-album');
+            case 'no_items':
+                return __('Please select at least one item.', 'aisle-album');
+            case 'failed':
+                return sprintf(
+                    /* translators: %d: number of items */
+                    _n('%d item could not be updated. Its file may be damaged, missing or in a format this server cannot convert (such as HEIC), or the uploads directory may not be writable.', '%d items could not be updated. Their files may be damaged, missing or in a format this server cannot convert (such as HEIC), or the uploads directory may not be writable.', $count, 'aisle-album'),
+                    $count
+                );
+            case 'exposed':
+                return sprintf(
+                    /* translators: %d: number of items */
+                    _n('%d item was rejected, but its file could not be moved and still opens at its old address. Make the WordPress uploads directory writable, then reject it again.', '%d items were rejected, but their files could not be moved and still open at their old addresses. Make the WordPress uploads directory writable, then reject them again.', $count, 'aisle-album'),
+                    $count
+                );
+            default:
+                return '';
+        }
+    }
+
+    /**
      * Print the outcome of the last action.
      */
     private function render_result_notice() {
@@ -314,52 +485,20 @@ class Aisle_Album_Admin {
             printf('<div class="notice notice-error"><p>%s</p></div>', esc_html__('Some earlier uploads could not be taken over or moved. Files that are not approved may still open at their old address, and approved ones may be missing from the gallery. Please ask your host to make the WordPress uploads directory writable, and to let WordPress create and change its database tables. The plugin tries again every hour.', 'aisle-album'));
         }
 
-        $type = 'success';
-        switch ($result) {
-            case 'approve':
-                /* translators: %d: number of items */
-                $message = sprintf(_n('%d item approved.', '%d items approved.', $count, 'aisle-album'), $count);
-                break;
-            case 'reject':
-                /* translators: %d: number of items */
-                $message = sprintf(_n('%d item rejected.', '%d items rejected.', $count, 'aisle-album'), $count);
-                break;
-            case 'delete':
-                /* translators: %d: number of items */
-                $message = sprintf(_n('%d item deleted.', '%d items deleted.', $count, 'aisle-album'), $count);
-                break;
-            case 'busy':
-                $type    = 'error';
-                $message = __('Your earlier uploads are still being updated. Please try again in a few minutes.', 'aisle-album');
-                break;
-            case 'no_action':
-                $type    = 'error';
-                $message = __('Please select a bulk action.', 'aisle-album');
-                break;
-            case 'no_items':
-                $type    = 'error';
-                $message = __('Please select at least one item.', 'aisle-album');
-                break;
-            default:
-                return;
+        $type    = in_array($result, array('busy', 'no_action', 'no_items'), true) ? 'error' : 'success';
+        $message = $this->get_notice_message($result, $count);
+        if ($message === '') {
+            return;
         }
 
         if ($count || $type === 'error') {
             printf('<div class="notice notice-%s is-dismissible"><p>%s</p></div>', esc_attr($type), esc_html($message));
         }
         if ($failed) {
-            printf('<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html(sprintf(
-                /* translators: %d: number of items */
-                _n('%d item could not be updated. Its file may be damaged, missing or in a format this server cannot convert (such as HEIC), or the uploads directory may not be writable.', '%d items could not be updated. Their files may be damaged, missing or in a format this server cannot convert (such as HEIC), or the uploads directory may not be writable.', $failed, 'aisle-album'),
-                $failed
-            )));
+            printf('<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html($this->get_notice_message('failed', $failed)));
         }
         if ($exposed) {
-            printf('<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html(sprintf(
-                /* translators: %d: number of items */
-                _n('%d item was rejected, but its file could not be moved and still opens at its old address. Make the WordPress uploads directory writable, then reject it again.', '%d items were rejected, but their files could not be moved and still open at their old addresses. Make the WordPress uploads directory writable, then reject them again.', $exposed, 'aisle-album'),
-                $exposed
-            )));
+            printf('<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html($this->get_notice_message('exposed', $exposed)));
         }
     }
 
