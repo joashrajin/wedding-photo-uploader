@@ -7,6 +7,7 @@ jQuery(document).ready(function($) {
     const dragDropMessage = $('.drag-drop-message');
     const limits = window.aisleAlbum;
     const buttonText = submitButton.text();
+    const MAX_CONCURRENT_UPLOADS = 3;
 
     // Escape a string for safe insertion into HTML (prevents DOM-based XSS from
     // attacker-controlled values such as File.name).
@@ -125,7 +126,9 @@ jQuery(document).ready(function($) {
     }
 
     // Upload single file with progress tracking
-    function uploadFile(file, uploaderName, fileIndex, totalFiles) {
+    function uploadFile(file, uploaderName, options = {}) {
+        const { onProgress, activeXhrs } = options;
+
         return new Promise((resolve, reject) => {
             const formData = new FormData();
             formData.append('action', 'aisle_album_upload');
@@ -138,23 +141,23 @@ jQuery(document).ready(function($) {
             formData.append('photo_upload[]', file);
 
             const xhr = new XMLHttpRequest();
-            
+            const cleanup = () => {
+                if (activeXhrs) {
+                    activeXhrs.delete(xhr);
+                }
+            };
+
             // Track individual file upload progress
             xhr.upload.addEventListener('progress', function(e) {
-                if (e.lengthComputable) {
-                    const filePercent = (e.loaded / e.total) * 100;
-                    const overallPercent = ((fileIndex - 1) / totalFiles) * 100 + (filePercent / totalFiles);
-                    
-                    updateProgress(
-                        overallPercent,
-                        `Uploading file ${fileIndex} of ${totalFiles}`,
-                        `Current: ${file.name}`
-                    );
+                if (e.lengthComputable && e.total > 0 && typeof onProgress === 'function') {
+                    const fileLoaded = Math.min(file.size || 0, (e.loaded / e.total) * (file.size || 0));
+                    onProgress(fileLoaded);
                 }
             });
 
             // Handle completion
             xhr.addEventListener('load', function() {
+                cleanup();
                 if (xhr.status === 200) {
                     try {
                         const response = JSON.parse(xhr.responseText);
@@ -178,20 +181,27 @@ jQuery(document).ready(function($) {
 
             // Handle errors
             xhr.addEventListener('error', function() {
+                cleanup();
                 reject(new Error('The connection was lost. Please check your internet connection and try again.'));
             });
 
             xhr.addEventListener('abort', function() {
-                reject(new Error('Upload was cancelled'));
+                cleanup();
+                const problem = new Error('Upload was cancelled');
+                problem.aborted = true;
+                reject(problem);
             });
 
             // Send the request
             xhr.open('POST', limits.ajaxUrl, true);
+            if (activeXhrs) {
+                activeXhrs.add(xhr);
+            }
             xhr.send(formData);
         });
     }
 
-    // Handle form submission with individual file progress tracking
+    // Handle form submission with bounded concurrent uploads and byte-based progress tracking
     form.on('submit', async function(e) {
         e.preventDefault();
         
@@ -219,45 +229,139 @@ jQuery(document).ready(function($) {
         updateProgress(0, 'Starting upload...', `Preparing ${files.length} file${files.length > 1 ? 's' : ''}`);
 
         const failures = [];
+        const validFiles = [];
         let successCount = 0;
 
         try {
-            // Upload files one by one
+            // Pre-validate all selected files before starting network requests.
             for (let i = 0; i < files.length; i++) {
                 const file = files[i];
-                const fileIndex = i + 1;
-
-                updateProgress(
-                    (i / files.length) * 100,
-                    `Uploading file ${fileIndex} of ${files.length}`,
-                    `Preparing: ${file.name}`
-                );
-
                 const sizeProblem = getSizeProblem(file);
                 if (sizeProblem) {
                     failures.push(`${file.name}: ${sizeProblem}`);
-                    continue;
-                }
-
-                try {
-                    await uploadFile(file, uploaderName, fileIndex, files.length);
-                    successCount++;
-                } catch (error) {
-                    if (error.stop) {
-                        // Not about this file: the others would fail in the same way.
-                        const left = files.length - i;
-                        failures.push(error.message + (files.length > 1 ? ` (${left} file${left > 1 ? 's' : ''} not sent)` : ''));
-                        break;
-                    }
-                    // Server messages already start with the file name.
-                    failures.push(error.message.includes(': ') ? error.message : `${file.name}: ${error.message}`);
+                } else {
+                    validFiles.push(file);
                 }
             }
 
-            updateProgress(100, 'Upload complete!', `Processed ${files.length} file${files.length > 1 ? 's' : ''}`);
+            if (validFiles.length > 0) {
+                const totalValid = validFiles.length;
+                const totalBytes = validFiles.reduce((sum, file) => sum + (file.size || 0), 0);
+                const uploadedBytes = new Array(totalValid).fill(0);
+                const activeFileNames = new Map();
+                const activeXhrs = new Set();
 
-            // Show final results after a brief pause
-            await new Promise(resolve => setTimeout(resolve, 600));
+                let nextIndex = 0;
+                let settledCount = 0;
+                let maxPercent = 0;
+                let stopped = false;
+                let stopErrorMessage = null;
+
+                const renderBatchProgress = () => {
+                    if (stopped) {
+                        return;
+                    }
+
+                    let rawPercent;
+                    if (totalBytes > 0) {
+                        let totalLoaded = 0;
+                        for (let i = 0; i < uploadedBytes.length; i++) {
+                            totalLoaded += uploadedBytes[i];
+                        }
+                        rawPercent = Math.min(100, (totalLoaded / totalBytes) * 100);
+                    } else {
+                        rawPercent = (settledCount / totalValid) * 100;
+                    }
+
+                    if (rawPercent > maxPercent) {
+                        maxPercent = rawPercent;
+                    }
+
+                    const activeCount = activeFileNames.size;
+                    const status = activeCount > 0
+                        ? `Uploading (${settledCount} of ${totalValid} complete, ${activeCount} active)`
+                        : `Completed ${settledCount} of ${totalValid} file${totalValid === 1 ? '' : 's'}`;
+                    const details = activeCount > 0
+                        ? `Active: ${Array.from(activeFileNames.values()).join(', ')}`
+                        : `Processed ${settledCount} of ${totalValid} file${totalValid === 1 ? '' : 's'}`;
+
+                    updateProgress(maxPercent, status, details);
+                };
+
+                const abortActiveUploads = () => {
+                    for (const xhr of Array.from(activeXhrs)) {
+                        xhr.abort();
+                    }
+                };
+
+                const runWorker = async () => {
+                    while (!stopped && nextIndex < totalValid) {
+                        const fileIndex = nextIndex++;
+                        const file = validFiles[fileIndex];
+                        activeFileNames.set(fileIndex, file.name);
+                        renderBatchProgress();
+
+                        try {
+                            await uploadFile(file, uploaderName, {
+                                activeXhrs,
+                                onProgress(loadedBytes) {
+                                    if (stopped) {
+                                        return;
+                                    }
+                                    if (loadedBytes > uploadedBytes[fileIndex]) {
+                                        uploadedBytes[fileIndex] = loadedBytes;
+                                    }
+                                    renderBatchProgress();
+                                },
+                            });
+
+                            activeFileNames.delete(fileIndex);
+                            uploadedBytes[fileIndex] = file.size || 0;
+                            settledCount++;
+                            successCount++;
+                            renderBatchProgress();
+                        } catch (error) {
+                            activeFileNames.delete(fileIndex);
+
+                            if (error.stop) {
+                                if (!stopped) {
+                                    stopped = true;
+                                    stopErrorMessage = error.message;
+                                    abortActiveUploads();
+                                }
+                                return;
+                            }
+
+                            if (stopped || error.aborted) {
+                                return;
+                            }
+
+                            uploadedBytes[fileIndex] = file.size || 0;
+                            settledCount++;
+                            // Server messages already start with the file name.
+                            failures.push(error.message.includes(': ') ? error.message : `${file.name}: ${error.message}`);
+                            renderBatchProgress();
+                        }
+                    }
+                };
+
+                const workerCount = Math.min(MAX_CONCURRENT_UPLOADS, totalValid);
+                const workers = [];
+                for (let w = 0; w < workerCount; w++) {
+                    workers.push(runWorker());
+                }
+
+                await Promise.all(workers);
+
+                if (stopped) {
+                    const unsentCount = totalValid - settledCount;
+                    failures.push(
+                        stopErrorMessage + (files.length > 1 ? ` (${unsentCount} file${unsentCount > 1 ? 's' : ''} not sent)` : '')
+                    );
+                } else {
+                    updateProgress(100, 'Upload complete!', `Processed ${files.length} file${files.length > 1 ? 's' : ''}`);
+                }
+            }
 
             let message = '';
             if (successCount > 0) {
