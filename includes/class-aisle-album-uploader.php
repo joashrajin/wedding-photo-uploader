@@ -135,38 +135,41 @@ class Aisle_Album_Form {
                 <noscript>
                     <p class="wpu-noscript"><?php esc_html_e('JavaScript is required to upload files. Please enable it in your browser and reload the page.', 'aisle-album'); ?></p>
                 </noscript>
+                <p class="wpu-required-note"><?php esc_html_e('Fields marked with * are required.', 'aisle-album'); ?></p>
                 <div class="form-group">
-                    <label for="uploader_name"><?php esc_html_e('Your Name *', 'aisle-album'); ?></label>
-                    <input type="text" id="uploader_name" name="uploader_name" maxlength="100" autocomplete="name" required>
+                    <label for="uploader_name"><?php esc_html_e('Your Name', 'aisle-album'); ?> <span aria-hidden="true">*</span></label>
+                    <input type="text" id="uploader_name" name="uploader_name" maxlength="100" autocomplete="name" required aria-required="true">
                 </div>
 
                 <?php if (!empty($settings['access_code_enabled'])): ?>
                     <div class="form-group">
-                        <label for="<?php echo esc_attr(self::CODE_FIELD); ?>"><?php esc_html_e('Event Access Code *', 'aisle-album'); ?></label>
-                        <input type="text" id="<?php echo esc_attr(self::CODE_FIELD); ?>" name="<?php echo esc_attr(self::CODE_FIELD); ?>" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+                        <label for="<?php echo esc_attr(self::CODE_FIELD); ?>"><?php esc_html_e('Event Access Code', 'aisle-album'); ?> <span aria-hidden="true">*</span></label>
+                        <input type="text" id="<?php echo esc_attr(self::CODE_FIELD); ?>" name="<?php echo esc_attr(self::CODE_FIELD); ?>" autocomplete="off" autocapitalize="none" spellcheck="false" required aria-required="true">
                     </div>
                 <?php endif; ?>
 
                 <div class="form-group">
-                    <label for="photo_upload"><?php esc_html_e('Select Photos & Videos *', 'aisle-album'); ?></label>
+                    <label for="photo_upload"><?php esc_html_e('Select Photos & Videos', 'aisle-album'); ?> <span aria-hidden="true">*</span></label>
                     <div class="drag-drop-area">
                         <div class="drag-drop-message">
                             <i class="dashicons dashicons-upload" aria-hidden="true"></i>
                             <p><?php esc_html_e('Drag & drop photos and videos here or click to select', 'aisle-album'); ?></p>
-                            <p class="small"><?php
-                                echo esc_html(sprintf(
-                                    /* translators: 1: list of file extensions, 2: photo size limit such as "20 MB", 3: video size limit, 4: number of files */
-                                    __('Accepted formats: %1$s (Photos: max %2$s, Videos: max %3$s, %4$d files max)', 'aisle-album'),
-                                    implode(', ', $extensions),
-                                    size_format($max_photo),
-                                    size_format($max_video),
-                                    $this->get_max_files($settings)
-                                ));
-                            ?></p>
                         </div>
                         <input type="file" id="photo_upload" name="photo_upload[]" multiple
-                               accept="<?php echo esc_attr($this->get_accept_attribute($extensions)); ?>" required>
+                               accept="<?php echo esc_attr($this->get_accept_attribute($extensions)); ?>"
+                               aria-describedby="photo-upload-constraints" required aria-required="true">
                     </div>
+                    <p id="photo-upload-constraints" class="wpu-field-hint"><?php
+                        echo esc_html(sprintf(
+                            /* translators: 1: list of file extensions, 2: photo size limit such as "20 MB", 3: video size limit, 4: number of files */
+                            __('Accepted formats: %1$s (Photos: max %2$s, Videos: max %3$s, %4$d files max)', 'aisle-album'),
+                            implode(', ', $extensions),
+                            size_format($max_photo),
+                            size_format($max_video),
+                            $this->get_max_files($settings)
+                        ));
+                    ?></p>
+                    <div id="wpu-file-selection-status" class="wpu-sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
                 </div>
 
                 <div class="wpu-extra-field" aria-hidden="true">
