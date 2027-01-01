@@ -149,8 +149,15 @@
         opacity: 1;
     }
 
+    .gallery-item.is-meta-dismissed:hover .item-meta,
+    .gallery-item.is-meta-dismissed:focus-within .item-meta {
+        opacity: 0;
+    }
+
     @media (hover: none) {
-        .item-meta {
+        .item-meta,
+        .gallery-item.is-meta-dismissed:hover .item-meta,
+        .gallery-item.is-meta-dismissed:focus-within .item-meta {
             opacity: 1;
         }
     }

@@ -53,12 +53,35 @@ jQuery(function($) {
         }
     }
 
+    function isLightboxOpen() {
+        return lightboxes.some(
+            (lightbox) => lightbox.isOpen || lightbox.isAnimating || lightbox.isClosing
+        ) || $('.sl-wrapper:visible, .sl-overlay:visible').length > 0;
+    }
+
+    function isItemHovered(item) {
+        return item.matches(':hover');
+    }
+
+    function isItemFocused(item, nextTarget) {
+        const active = nextTarget === undefined ? document.activeElement : nextTarget;
+        return Boolean(active && item.contains(active));
+    }
+
     $('.wedding-gallery').on('click', '.video-container', function() {
         openVideo(this);
     }).on('keydown', '.video-container', function(e) {
         if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             openVideo(this);
+        }
+    }).on('mouseleave', '.gallery-item', function() {
+        if (!isItemFocused(this)) {
+            $(this).removeClass('is-meta-dismissed');
+        }
+    }).on('focusout', '.gallery-item', function(e) {
+        if (!isItemHovered(this) && !isItemFocused(this, e.relatedTarget)) {
+            $(this).removeClass('is-meta-dismissed');
         }
     });
 
@@ -69,9 +92,19 @@ jQuery(function($) {
     });
 
     $(document).on('keydown', function(e) {
-        if (e.key === 'Escape' && !player.prop('hidden')) {
-            closeVideo();
+        if (e.key !== 'Escape') {
+            return;
         }
+        if (!player.prop('hidden')) {
+            closeVideo();
+            return;
+        }
+        if (isLightboxOpen()) {
+            return;
+        }
+        $('.wedding-gallery .gallery-item').filter(function() {
+            return isItemHovered(this) || isItemFocused(this);
+        }).addClass('is-meta-dismissed');
     });
 
     $('.wedding-gallery-container').on('click', '.filter-btn', function() {
@@ -80,7 +113,7 @@ jQuery(function($) {
 
         gallery.find('.filter-btn').removeClass('active').attr('aria-pressed', 'false');
         $(this).addClass('active').attr('aria-pressed', 'true');
-        gallery.find('.gallery-item').each(function() {
+        gallery.find('.gallery-item').removeClass('is-meta-dismissed').each(function() {
             this.hidden = type !== 'all' && this.dataset.type !== type;
         });
         startLightboxes();
