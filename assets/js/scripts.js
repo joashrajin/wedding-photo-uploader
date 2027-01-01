@@ -1,18 +1,114 @@
 jQuery(document).ready(function($) {
     const form = $('#wedding-photo-form');
     const submitButton = $('#submit-photos');
+    const progressDiv = $('#upload-progress');
     const messagesDiv = $('#upload-messages');
+    const errorsDiv = $('#upload-errors');
+    const nameInput = $('#uploader_name');
+    const accessCodeInput = form.find('[name="aisle_album_code"]');
     const fileInput = $('#photo_upload');
     const dragDropArea = $('.drag-drop-area');
     const dragDropMessage = $('.drag-drop-message');
     const limits = window.aisleAlbum;
     const buttonText = submitButton.text();
+    const ANNOUNCE_INTERVAL_MS = 2000;
+
+    // Use accessible custom validation when JavaScript is active while keeping
+    // native `required` attributes in the HTML for semantics and no-JS fallback.
+    form.attr('novalidate', 'novalidate');
 
     // Escape a string for safe insertion into HTML (prevents DOM-based XSS from
     // attacker-controlled values such as File.name).
     function escapeHtml(str) {
         return $('<div>').text(str == null ? '' : String(str)).html();
     }
+
+    function addDescribedBy(field, id) {
+        if (!field || !field.length) {
+            return;
+        }
+        const existing = (field.attr('aria-describedby') || '').trim();
+        const ids = existing ? existing.split(/\s+/) : [];
+        if (!ids.includes(id)) {
+            ids.push(id);
+            field.attr('aria-describedby', ids.join(' '));
+        }
+    }
+
+    function removeDescribedBy(field, id) {
+        if (!field || !field.length) {
+            return;
+        }
+        const existing = (field.attr('aria-describedby') || '').trim();
+        if (!existing) {
+            return;
+        }
+        const remaining = existing.split(/\s+/).filter(item => item !== id);
+        if (remaining.length > 0) {
+            field.attr('aria-describedby', remaining.join(' '));
+        } else {
+            field.removeAttr('aria-describedby');
+        }
+    }
+
+    function clearFieldError(field) {
+        if (!field || !field.length) {
+            return;
+        }
+        field.removeAttr('aria-invalid');
+        removeDescribedBy(field, 'upload-errors');
+    }
+
+    function clearErrorAlert() {
+        errorsDiv.removeClass('error').empty();
+    }
+
+    function clearErrorAlertIfNoInvalidFields() {
+        if (form.find('[aria-invalid="true"]').length === 0) {
+            clearErrorAlert();
+        }
+    }
+
+    function clearAllFieldErrors() {
+        clearFieldError(nameInput);
+        clearFieldError(accessCodeInput);
+        clearFieldError(fileInput);
+        clearErrorAlert();
+    }
+
+    function showStatus(message, type) {
+        clearErrorAlert();
+        messagesDiv
+            .removeClass('error success info')
+            .addClass(type)
+            .html(message);
+    }
+
+    function showError(message, invalidField = null) {
+        messagesDiv.removeClass('error success info').empty();
+        clearAllFieldErrors();
+        errorsDiv.addClass('error').html(message);
+
+        if (invalidField && invalidField.length) {
+            invalidField.attr('aria-invalid', 'true');
+            addDescribedBy(invalidField, 'upload-errors');
+            invalidField[0].focus();
+        }
+    }
+
+    nameInput.on('input', function() {
+        if (nameInput.attr('aria-invalid') === 'true') {
+            clearFieldError(nameInput);
+            clearErrorAlertIfNoInvalidFields();
+        }
+    });
+
+    accessCodeInput.on('input', function() {
+        if (accessCodeInput.attr('aria-invalid') === 'true') {
+            clearFieldError(accessCodeInput);
+            clearErrorAlertIfNoInvalidFields();
+        }
+    });
 
     // Handle drag and drop
     dragDropArea.on('dragenter dragover', function(e) {
@@ -34,11 +130,15 @@ jQuery(document).ready(function($) {
         
         const files = e.originalEvent.dataTransfer.files;
         fileInput[0].files = files;
+        clearFieldError(fileInput);
+        clearErrorAlertIfNoInvalidFields();
         updateFileList(files);
     });
 
     // Handle file selection via input
     fileInput.on('change', function() {
+        clearFieldError(fileInput);
+        clearErrorAlertIfNoInvalidFields();
         updateFileList(this.files);
     });
 
@@ -75,6 +175,8 @@ jQuery(document).ready(function($) {
             fileInput.val('');
             $('.selected-files').remove();
             dragDropMessage.show();
+            clearFieldError(fileInput);
+            clearErrorAlertIfNoInvalidFields();
         });
     }
 
@@ -100,7 +202,7 @@ jQuery(document).ready(function($) {
     function createProgressBar() {
         return `
             <div class="wpu-progress-container">
-                <div class="wpu-progress-bar">
+                <div class="wpu-progress-bar" role="progressbar" aria-label="Upload progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="0%, preparing upload">
                     <div class="wpu-progress-fill" style="width: 0%"></div>
                 </div>
                 <div class="wpu-progress-text">
@@ -116,16 +218,21 @@ jQuery(document).ready(function($) {
 
     // Update progress bar
     function updateProgress(percent, status, currentFile = '') {
-        $('.wpu-progress-fill').css('width', percent + '%');
-        $('.wpu-progress-percent').text(Math.round(percent) + '%');
+        const clampedPercent = Math.min(100, Math.max(0, percent));
+        const roundedPercent = Math.round(clampedPercent);
+        $('.wpu-progress-fill').css('width', clampedPercent + '%');
+        $('.wpu-progress-percent').text(roundedPercent + '%');
         $('.wpu-progress-status').text(status);
+        $('.wpu-progress-bar')
+            .attr('aria-valuenow', String(roundedPercent))
+            .attr('aria-valuetext', `${roundedPercent}%, ${status}`);
         if (currentFile) {
             $('.wpu-current-file').text(currentFile);
         }
     }
 
     // Upload single file with progress tracking
-    function uploadFile(file, uploaderName, fileIndex, totalFiles) {
+    function uploadFile(file, uploaderName, fileIndex, totalFiles, onProgress) {
         return new Promise((resolve, reject) => {
             const formData = new FormData();
             formData.append('action', 'aisle_album_upload');
@@ -150,6 +257,9 @@ jQuery(document).ready(function($) {
                         `Uploading file ${fileIndex} of ${totalFiles}`,
                         `Current: ${file.name}`
                     );
+                    if (onProgress) {
+                        onProgress(overallPercent, fileIndex, totalFiles);
+                    }
                 }
             });
 
@@ -194,29 +304,66 @@ jQuery(document).ready(function($) {
     // Handle form submission with individual file progress tracking
     form.on('submit', async function(e) {
         e.preventDefault();
+        clearAllFieldErrors();
         
         // Get form data
-        const uploaderName = $('#uploader_name').val();
+        const uploaderName = nameInput.val();
         // Copy the list: clearing the input below would empty the original.
         const files = Array.from(fileInput[0].files);
         
         // Validate
         if (files.length === 0) {
-            showMessage('Please select at least one file to upload.', 'error');
+            showError('Please select at least one file to upload.', fileInput);
             return;
         }
 
         if (!uploaderName || uploaderName.trim() === '') {
-            showMessage('Please enter your name.', 'error');
+            showError('Please enter your name.', nameInput);
+            return;
+        }
+
+        if (accessCodeInput.length && accessCodeInput.prop('required') && (!accessCodeInput.val() || accessCodeInput.val().trim() === '')) {
+            showError('Please enter the event access code.', accessCodeInput);
             return;
         }
 
         // Disable form during upload
         submitButton.prop('disabled', true).text('Uploading...');
         
-        // Show progress bar
-        showMessage(createProgressBar(), 'info');
+        // Mount progress bar in the non-live progress container
+        progressDiv.html(createProgressBar()).prop('hidden', false);
         updateProgress(0, 'Starting upload...', `Preparing ${files.length} file${files.length > 1 ? 's' : ''}`);
+
+        // Throttle live-region announcements to upload start, file transitions
+        // or 25% milestones (at most once every 2 seconds), and completion.
+        let lastAnnouncementTime = Date.now();
+        let lastAnnouncedMilestone = 0;
+        let lastAnnouncedFileIndex = 1;
+
+        showStatus(
+            `Starting upload of ${files.length} file${files.length > 1 ? 's' : ''}...`,
+            'info'
+        );
+
+        function maybeAnnounceProgress(overallPercent, fileIndex, totalFiles) {
+            const clampedPercent = Math.min(100, Math.max(0, overallPercent));
+            const milestone = Math.floor(clampedPercent / 25) * 25;
+            const isNewFile = fileIndex !== lastAnnouncedFileIndex;
+            const isNewMilestone = milestone >= 25 && milestone < 100 && milestone > lastAnnouncedMilestone;
+            const now = Date.now();
+
+            if ((isNewFile || isNewMilestone) && (now - lastAnnouncementTime >= ANNOUNCE_INTERVAL_MS)) {
+                lastAnnouncementTime = now;
+                if (milestone > lastAnnouncedMilestone) {
+                    lastAnnouncedMilestone = milestone;
+                }
+                lastAnnouncedFileIndex = fileIndex;
+                showStatus(
+                    `Uploading file ${fileIndex} of ${totalFiles} (${Math.round(clampedPercent)}%)`,
+                    'info'
+                );
+            }
+        }
 
         const failures = [];
         let successCount = 0;
@@ -226,12 +373,14 @@ jQuery(document).ready(function($) {
             for (let i = 0; i < files.length; i++) {
                 const file = files[i];
                 const fileIndex = i + 1;
+                const fileStartPercent = (i / files.length) * 100;
 
                 updateProgress(
-                    (i / files.length) * 100,
+                    fileStartPercent,
                     `Uploading file ${fileIndex} of ${files.length}`,
                     `Preparing: ${file.name}`
                 );
+                maybeAnnounceProgress(fileStartPercent, fileIndex, files.length);
 
                 const sizeProblem = getSizeProblem(file);
                 if (sizeProblem) {
@@ -240,7 +389,7 @@ jQuery(document).ready(function($) {
                 }
 
                 try {
-                    await uploadFile(file, uploaderName, fileIndex, files.length);
+                    await uploadFile(file, uploaderName, fileIndex, files.length, maybeAnnounceProgress);
                     successCount++;
                 } catch (error) {
                     if (error.stop) {
@@ -258,6 +407,7 @@ jQuery(document).ready(function($) {
 
             // Show final results after a brief pause
             await new Promise(resolve => setTimeout(resolve, 600));
+            progressDiv.prop('hidden', true).empty();
 
             let message = '';
             if (successCount > 0) {
@@ -268,7 +418,14 @@ jQuery(document).ready(function($) {
                 message += '<p>Some files could not be uploaded:</p>'
                     + `<ul>${failures.map(failure => `<li>${escapeHtml(failure)}</li>`).join('')}</ul>`;
             }
-            showMessage(message, failures.length === 0 ? 'success' : (successCount > 0 ? 'info' : 'error'));
+
+            if (failures.length === 0) {
+                showStatus(message, 'success');
+            } else {
+                // Route both partial and full upload failures once through #upload-errors
+                // without double-announcing in #upload-messages.
+                showError(message);
+            }
 
             if (successCount > 0) {
                 fileInput.val('');
@@ -276,18 +433,11 @@ jQuery(document).ready(function($) {
             }
 
         } catch (error) {
-            showMessage('Upload process failed. Please try again.', 'error');
+            progressDiv.prop('hidden', true).empty();
+            showError('Upload process failed. Please try again.');
         } finally {
             // Re-enable button
             submitButton.prop('disabled', false).text(buttonText);
         }
     });
-
-    function showMessage(message, type) {
-        messagesDiv
-            .removeClass('error success info')
-            .addClass(type)
-            .html(message)
-            .show();
-    }
 });

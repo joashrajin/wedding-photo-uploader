@@ -180,7 +180,9 @@ class Aisle_Album_Form {
                     <button type="submit" id="submit-photos" class="wpu-submit-button"><?php echo esc_html($button); ?></button>
                 </div>
 
-                <div id="upload-messages" class="wpu-status-message" role="status" aria-live="polite"></div>
+                <div id="upload-progress" hidden></div>
+                <div id="upload-messages" class="wpu-status-message" role="status" aria-live="polite" aria-atomic="true"></div>
+                <div id="upload-errors" class="wpu-status-message" role="alert" aria-atomic="true"></div>
             </form>
         </div>
         <?php

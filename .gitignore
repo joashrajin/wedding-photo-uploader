@@ -1,5 +1,7 @@
 # Dependencies (never commit — ~1.5GB, regenerated via `npm install`)
 node_modules/
+test-results/
+playwright-report/
 
 # OS / editor junk
 .DS_Store
