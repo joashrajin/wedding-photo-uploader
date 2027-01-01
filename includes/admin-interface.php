@@ -80,12 +80,12 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                                 <label class="screen-reader-text" for="cb-select-all-1"><?php esc_html_e('Select all', 'aisle-album'); ?></label>
                                 <input type="checkbox" id="cb-select-all-1">
                             </td>
-                            <th><?php esc_html_e('Media', 'aisle-album'); ?></th>
-                            <th><?php esc_html_e('Type', 'aisle-album'); ?></th>
-                            <th><?php esc_html_e('Uploader', 'aisle-album'); ?></th>
-                            <th><?php esc_html_e('Upload Date', 'aisle-album'); ?></th>
-                            <th><?php esc_html_e('Status', 'aisle-album'); ?></th>
-                            <th><?php esc_html_e('Actions', 'aisle-album'); ?></th>
+                            <th scope="col" class="manage-column column-media column-primary"><?php esc_html_e('Media', 'aisle-album'); ?></th>
+                            <th scope="col" class="manage-column column-type"><?php esc_html_e('Type', 'aisle-album'); ?></th>
+                            <th scope="col" class="manage-column column-uploader"><?php esc_html_e('Uploader', 'aisle-album'); ?></th>
+                            <th scope="col" class="manage-column column-date"><?php esc_html_e('Upload Date', 'aisle-album'); ?></th>
+                            <th scope="col" class="manage-column column-status"><?php esc_html_e('Status', 'aisle-album'); ?></th>
+                            <th scope="col" class="manage-column column-actions"><?php esc_html_e('Actions', 'aisle-album'); ?></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -99,7 +99,7 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                                     <input type="checkbox" name="photo_ids[]" value="<?php echo esc_attr($aisle_album_item->id); ?>"
                                            aria-label="<?php echo esc_attr($aisle_album_item->filename); ?>">
                                 </th>
-                                <td>
+                                <td class="column-media column-primary" data-colname="<?php esc_attr_e('Media', 'aisle-album'); ?>">
                                     <?php if ($aisle_album_url && $aisle_album_is_video): ?>
                                         <div class="wpu-video-preview">
                                             <video src="<?php echo esc_url($aisle_album_url); ?>" width="100" height="100" preload="metadata" controls>
@@ -117,19 +117,22 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                                     <?php else: ?>
                                         <?php esc_html_e('File missing', 'aisle-album'); ?>
                                     <?php endif; ?>
+                                    <button type="button" class="toggle-row">
+                                        <span class="screen-reader-text"><?php esc_html_e('Show more details', 'aisle-album'); ?></span>
+                                    </button>
                                 </td>
-                                <td>
+                                <td class="column-type" data-colname="<?php esc_attr_e('Type', 'aisle-album'); ?>">
                                     <span class="dashicons dashicons-<?php echo $aisle_album_is_video ? 'video-alt3' : 'format-image'; ?>" aria-hidden="true"></span>
                                     <?php echo $aisle_album_is_video ? esc_html__('Video', 'aisle-album') : esc_html__('Photo', 'aisle-album'); ?>
                                 </td>
-                                <td><?php echo esc_html($aisle_album_item->uploader_name); ?></td>
-                                <td><?php echo esc_html(mysql2date(get_option('date_format'), $aisle_album_item->date_uploaded)); ?></td>
-                                <td>
+                                <td class="column-uploader" data-colname="<?php esc_attr_e('Uploader', 'aisle-album'); ?>"><?php echo esc_html($aisle_album_item->uploader_name); ?></td>
+                                <td class="column-date" data-colname="<?php esc_attr_e('Upload Date', 'aisle-album'); ?>"><?php echo esc_html(mysql2date(get_option('date_format'), $aisle_album_item->date_uploaded)); ?></td>
+                                <td class="column-status" data-colname="<?php esc_attr_e('Status', 'aisle-album'); ?>">
                                     <span class="status-<?php echo esc_attr($aisle_album_tab); ?>">
                                         <?php echo esc_html($aisle_album_tabs[$aisle_album_tab]['label']); ?>
                                     </span>
                                 </td>
-                                <td>
+                                <td class="column-actions" data-colname="<?php esc_attr_e('Actions', 'aisle-album'); ?>">
                                     <?php
                                     foreach (array('approve' => __('Approve', 'aisle-album'), 'reject' => __('Reject', 'aisle-album')) as $aisle_album_action => $aisle_album_label):
                                         if ($aisle_album_tab === ($aisle_album_action === 'approve' ? 'approved' : 'rejected')
