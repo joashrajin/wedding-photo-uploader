@@ -11,8 +11,10 @@ if (!defined('ABSPATH')) {
 }
 
 class Aisle_Album_Admin {
-    const PAGE          = 'aisle-album';
-    const SETTINGS_PAGE = 'aisle-album-settings';
+    const PAGE                = 'aisle-album';
+    const SETTINGS_PAGE       = 'aisle-album-settings';
+    const BULK_CHUNK_SIZE     = 25;
+    const MAX_BULK_CHUNK_SIZE = 50;
 
     /**
      * Hook suffixes of the plugin's admin screens.
@@ -34,6 +36,7 @@ class Aisle_Album_Admin {
         add_action('admin_init', array($this, 'suggest_privacy_policy'));
         add_action('delete_attachment', array($this, 'forget_attachment'));
         add_action('wp_ajax_aisle_album_preview', array($this, 'send_preview'));
+        add_action('wp_ajax_aisle_album_bulk_action', array($this, 'handle_bulk_action_ajax'));
         add_filter('ajax_query_attachments_args', array($this, 'leave_out_unapproved'));
         add_action('pre_get_posts', array($this, 'leave_out_unapproved_in_list'));
     }
@@ -49,12 +52,22 @@ class Aisle_Album_Admin {
         wp_enqueue_style('aisle-album-admin', AISLE_ALBUM_URL . 'assets/css/admin.css', array(), AISLE_ALBUM_VERSION);
         wp_enqueue_script('aisle-album-admin', AISLE_ALBUM_URL . 'assets/js/admin.js', array('jquery'), AISLE_ALBUM_VERSION, true);
         wp_localize_script('aisle-album-admin', 'aisleAlbumAdmin', array(
-            'noAction' => __('Please select a bulk action.', 'aisle-album'),
-            'noItems'  => __('Please select at least one item.', 'aisle-album'),
-            'confirm'  => array(
+            'ajaxUrl'      => admin_url('admin-ajax.php'),
+            'adminPageUrl' => admin_url('admin.php?page=' . self::PAGE),
+            'chunkSize'    => self::BULK_CHUNK_SIZE,
+            'noAction'     => __('Please select a bulk action.', 'aisle-album'),
+            'noItems'      => __('Please select at least one item.', 'aisle-album'),
+            'confirm'      => array(
                 'approve' => __('Are you sure you want to approve the selected items?', 'aisle-album'),
                 'reject'  => __('Are you sure you want to reject the selected items?', 'aisle-album'),
                 'delete'  => __('Are you sure you want to delete the selected items? This action cannot be undone.', 'aisle-album'),
+            ),
+            'progress'     => array(
+                /* translators: 1: number of processed items, 2: total number of selected items */
+                'working'     => __('Processed %1$d of %2$d items', 'aisle-album'),
+                /* translators: 1: number of completed items, 2: total number of selected items, 3: number of failed items */
+                'interrupted' => __('Stopped after %1$d of %2$d items (%3$d failed). Completed items were saved. Reload the page or retry the remaining items.', 'aisle-album'),
+                'error'       => __('The request could not be completed. Completed items were saved. Reload the page or retry the remaining items.', 'aisle-album'),
             ),
         ));
     }
@@ -124,7 +137,7 @@ class Aisle_Album_Admin {
 
         $action = sanitize_key($_POST['bulk_action']);
         $tab    = isset($_POST['current_tab']) ? sanitize_key($_POST['current_tab']) : 'pending';
-        $ids    = isset($_POST['photo_ids']) ? array_filter(array_map('absint', (array) $_POST['photo_ids'])) : array();
+        $ids    = isset($_POST['photo_ids']) ? array_values(array_unique(array_filter(array_map('absint', (array) $_POST['photo_ids'])))) : array();
 
         if (!in_array($action, array('approve', 'reject', 'delete'), true)) {
             $this->redirect($tab, 'no_action');
@@ -137,18 +150,189 @@ class Aisle_Album_Admin {
     }
 
     /**
+     * Apply a bulk action to one bounded chunk via AJAX.
+     */
+    public function handle_bulk_action_ajax() {
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(array(
+                'message' => __('You do not have sufficient permissions to access this page.', 'aisle-album'),
+            ), 403);
+        }
+
+        if (!check_ajax_referer('aisle_album_bulk', 'bulk_nonce', false)) {
+            wp_send_json_error(array(
+                'message' => __('Security check failed. Please reload the page and try again.', 'aisle-album'),
+            ), 403);
+        }
+
+        if (Aisle_Album_Activator::is_upgrading()) {
+            wp_send_json_error(array(
+                'code'    => 'busy',
+                'message' => __('Your earlier uploads are still being updated. Please try again in a few minutes.', 'aisle-album'),
+            ), 409);
+        }
+
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verified above with check_ajax_referer().
+        $action = isset($_POST['bulk_action']) ? sanitize_key(wp_unslash($_POST['bulk_action'])) : '';
+        if (!in_array($action, array('approve', 'reject', 'delete'), true)) {
+            wp_send_json_error(array(
+                'message' => __('Please select a bulk action.', 'aisle-album'),
+            ), 400);
+        }
+
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Nonce verified above; elements sanitized via absint().
+        $raw_ids = isset($_POST['photo_ids']) ? (array) wp_unslash($_POST['photo_ids']) : array();
+        $ids     = array_values(array_unique(array_filter(array_map('absint', $raw_ids))));
+        if (!$ids) {
+            wp_send_json_error(array(
+                'message' => __('Please select at least one item.', 'aisle-album'),
+            ), 400);
+        }
+        if (count($ids) > self::MAX_BULK_CHUNK_SIZE) {
+            wp_send_json_error(array(
+                'message' => __('Too many items in one request.', 'aisle-album'),
+            ), 400);
+        }
+
+        wp_send_json_success($this->apply_to_ids($action, $ids));
+    }
+
+    /**
      * Apply an action to several items.
      *
-     * @return int[] How many items had each outcome of apply_action().
+     * @return int[] How many items had each outcome ('count', 'failed', 'exposed').
      */
     private function apply_to_all($action, $ids, $tab) {
-        $outcomes = array('count' => 0, 'failed' => 0, 'exposed' => 0);
         if (Aisle_Album_Activator::is_upgrading()) {
             $this->redirect($tab, 'busy');
         }
-        foreach ($ids as $id) {
-            $outcomes[$this->apply_action($action, $id)]++;
+        return $this->apply_to_ids($action, $ids);
+    }
+
+    /**
+     * Apply an action to a list of upload IDs in bounded chunks with batched DB reads and writes.
+     *
+     * @param string $action 'approve', 'reject', or 'delete'.
+     * @param int[]  $ids    Positive upload row IDs.
+     * @return int[] Outcome counts keyed by 'count', 'failed', and 'exposed'.
+     */
+    private function apply_to_ids($action, $ids) {
+        $outcomes = array('count' => 0, 'failed' => 0, 'exposed' => 0);
+        $ids      = array_values(array_filter(array_map('absint', (array) $ids)));
+        if (!$ids) {
+            return $outcomes;
         }
+
+        foreach (array_chunk($ids, self::MAX_BULK_CHUNK_SIZE) as $chunk) {
+            $chunk_outcomes = $this->apply_chunk($action, $chunk);
+            foreach ($chunk_outcomes as $key => $value) {
+                $outcomes[$key] += $value;
+            }
+        }
+        return $outcomes;
+    }
+
+    /**
+     * Process one bounded chunk of upload IDs using batched SELECT, primed post caches,
+     * and batched status UPDATEs.
+     *
+     * @param string $action 'approve', 'reject', or 'delete'.
+     * @param int[]  $ids    Positive upload row IDs in this chunk.
+     * @return int[] Outcome counts keyed by 'count', 'failed', and 'exposed'.
+     */
+    private function apply_chunk($action, $ids) {
+        global $wpdb;
+
+        $outcomes = array('count' => 0, 'failed' => 0, 'exposed' => 0);
+        $table    = $wpdb->prefix . 'aisle_album_uploads';
+
+        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table.
+        $placeholders = implode(', ', array_fill(0, count($ids), '%d'));
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Table name is fixed; placeholders match $ids.
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT id, image_id FROM {$table} WHERE id IN ($placeholders)",
+            $ids
+        ));
+
+        $image_ids_by_id = array();
+        if (is_array($rows)) {
+            foreach ($rows as $row) {
+                $image_ids_by_id[(int) $row->id] = (int) $row->image_id;
+            }
+        }
+
+        $image_ids = array_values(array_unique(array_filter($image_ids_by_id)));
+        if ($image_ids) {
+            _prime_post_caches($image_ids, false, true);
+        }
+
+        $pending_updates = array();
+        if (!Aisle_Album_Media::lock('moderation')) {
+            $outcomes['failed'] += count($ids);
+            // phpcs:enable
+            return $outcomes;
+        }
+        Aisle_Album_Media::begin_batch();
+        try {
+            foreach ($ids as $id) {
+                $image_id = $image_ids_by_id[$id] ?? 0;
+                if (!$image_id) {
+                    $outcomes['failed']++;
+                    continue;
+                }
+
+                if ($action === 'delete') {
+                    if (get_post($image_id)) {
+                        if (!Aisle_Album_Media::delete($image_id)) {
+                            $outcomes['failed']++;
+                            continue;
+                        }
+                        // forget_attachment() already deleted the row on the delete_attachment hook.
+                        $outcomes['count']++;
+                        continue;
+                    }
+                    // Orphan row whose attachment no longer exists.
+                    $wpdb->delete($table, array('id' => $id), array('%d'));
+                    $outcomes['count']++;
+                    continue;
+                }
+
+                $approve = $action === 'approve';
+                $moved   = true;
+                if (get_post($image_id)) {
+                    $moved = $approve ? Aisle_Album_Media::publish($image_id) : Aisle_Album_Media::hide($image_id);
+                    if ($approve && !$moved) {
+                        $outcomes['failed']++;
+                        continue;
+                    }
+                }
+                $pending_updates[$id] = $moved ? 'count' : 'exposed';
+            }
+
+            if ($pending_updates) {
+                $update_ids   = array_keys($pending_updates);
+                $status       = $action === 'approve' ? 'approved' : 'rejected';
+                $placeholders = implode(', ', array_fill(0, count($update_ids), '%d'));
+                $params       = array_merge(array($status), $update_ids);
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Table name is fixed; placeholders match $params.
+                $updated = $wpdb->query($wpdb->prepare(
+                    "UPDATE {$table} SET status = %s WHERE id IN ($placeholders)",
+                    $params
+                ));
+                if ($updated === false) {
+                    $outcomes['failed'] += count($pending_updates);
+                } else {
+                    foreach ($pending_updates as $outcome) {
+                        $outcomes[$outcome]++;
+                    }
+                }
+            }
+        } finally {
+            Aisle_Album_Media::end_batch();
+            Aisle_Album_Media::unlock('moderation');
+        }
+        // phpcs:enable
+
         return $outcomes;
     }
 
@@ -165,59 +349,6 @@ class Aisle_Album_Admin {
             'result' => $result,
         ), $outcomes), admin_url('admin.php')));
         exit;
-    }
-
-    /**
-     * Approve, reject or delete one item, keeping its files in step so that only
-     * approved media is public.
-     *
-     * @return string 'count' if it succeeded, 'failed' if it did not, or 'exposed' if the
-     *                item was rejected but its file is still publicly reachable.
-     */
-    private function apply_action($action, $id) {
-        if (!Aisle_Album_Media::lock($id)) {
-            return 'failed';
-        }
-        try {
-            return $this->change_item($action, $id);
-        } finally {
-            Aisle_Album_Media::unlock($id);
-        }
-    }
-
-    private function change_item($action, $id) {
-        global $wpdb;
-        $table = $wpdb->prefix . 'aisle_album_uploads';
-
-        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table.
-        $image_id = (int) $wpdb->get_var($wpdb->prepare("SELECT image_id FROM {$wpdb->prefix}aisle_album_uploads WHERE id = %d", $id));
-        if (!$image_id) {
-            return 'failed';
-        }
-
-        if ($action === 'delete') {
-            // Removes the file, all its thumbnails and the Media Library entry.
-            if (get_post($image_id) && !Aisle_Album_Media::delete($image_id)) {
-                return 'failed';
-            }
-            $wpdb->delete($table, array('id' => $id), array('%d'));
-            return 'count';
-        }
-
-        $approve = $action === 'approve';
-        $moved   = true;
-        if (get_post($image_id)) {
-            $moved = $approve ? Aisle_Album_Media::publish($image_id) : Aisle_Album_Media::hide($image_id);
-            if ($approve && !$moved) {
-                return 'failed';
-            }
-        }
-        $updated = $wpdb->update($table, array('status' => $approve ? 'approved' : 'rejected'), array('id' => $id), array('%s'), array('%d'));
-        // phpcs:enable
-        if ($updated === false) {
-            return 'failed';
-        }
-        return $moved ? 'count' : 'exposed';
     }
 
     /**

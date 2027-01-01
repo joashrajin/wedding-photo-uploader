@@ -48,10 +48,65 @@ class Aisle_Album_Media {
     const BACKUPS = array('_wp_attachment_backup_sizes', '_wp_attachment_backup_sources');
 
     /**
+     * Nesting depth of active bulk moderation batches.
+     *
+     * @var int
+     */
+    private static $batch_depth = 0;
+
+    /**
+     * Cached wp_upload_dir() results keyed by blog ID for the active batch.
+     *
+     * @var array<int, array>
+     */
+    private static $batch_upload_dirs = array();
+
+    /**
+     * Directories already verified/created during the active batch.
+     *
+     * @var array<string, bool>
+     */
+    private static $batch_verified_dirs = array();
+
+    /**
+     * Begin a bulk moderation batch to reuse wp_upload_dir() and directory checks.
+     */
+    public static function begin_batch() {
+        self::$batch_depth++;
+    }
+
+    /**
+     * End a bulk moderation batch and clear per-batch caches when the outermost batch finishes.
+     */
+    public static function end_batch() {
+        if (self::$batch_depth > 0) {
+            self::$batch_depth--;
+        }
+        if (self::$batch_depth === 0) {
+            self::$batch_upload_dirs   = array();
+            self::$batch_verified_dirs = array();
+        }
+    }
+
+    /**
+     * Return wp_upload_dir(null, false), reused across items while inside a batch.
+     */
+    private static function get_upload_dir() {
+        if (self::$batch_depth > 0) {
+            $blog_id = function_exists('get_current_blog_id') ? (int) get_current_blog_id() : 0;
+            if (!isset(self::$batch_upload_dirs[$blog_id])) {
+                self::$batch_upload_dirs[$blog_id] = wp_upload_dir(null, false);
+            }
+            return self::$batch_upload_dirs[$blog_id];
+        }
+        return wp_upload_dir(null, false);
+    }
+
+    /**
      * Absolute path of the plugin's folder in the uploads directory.
      */
     private static function get_dir() {
-        $uploads = wp_upload_dir(null, false);
+        $uploads = self::get_upload_dir();
         return $uploads['basedir'] . '/' . self::FOLDER;
     }
 
@@ -66,7 +121,7 @@ class Aisle_Album_Media {
      * The rule that makes Nginx refuse web access to the directory for unapproved uploads.
      */
     public static function get_nginx_rule() {
-        $uploads = wp_upload_dir(null, false);
+        $uploads = self::get_upload_dir();
         $path    = (string) wp_parse_url($uploads['baseurl'], PHP_URL_PATH);
         // In a network with subdirectories, Nginx drops the site's own part of the address.
         if (is_multisite() && !is_subdomain_install() && strpos($path, get_site()->path) === 0) {
@@ -107,9 +162,27 @@ class Aisle_Album_Media {
      * to another server without its hidden files.
      */
     public static function check_private_dir() {
-        if (!file_exists(self::get_private_dir() . '/.htaccess')) {
+        $dir = self::get_private_dir();
+        if (self::$batch_depth > 0 && !empty(self::$batch_verified_dirs['private:' . $dir])) {
+            return;
+        }
+        if (!file_exists($dir . '/.htaccess')) {
             self::protect_private_dir();
         }
+        if (self::$batch_depth > 0 && file_exists($dir . '/.htaccess')) {
+            self::$batch_verified_dirs['private:' . $dir] = true;
+        }
+    }
+
+    private static function ensure_dir($dir) {
+        if (self::$batch_depth > 0 && !empty(self::$batch_verified_dirs['dir:' . $dir])) {
+            return true;
+        }
+        $ok = wp_mkdir_p($dir);
+        if ($ok && self::$batch_depth > 0) {
+            self::$batch_verified_dirs['dir:' . $dir] = true;
+        }
+        return $ok;
     }
 
     /**
@@ -347,15 +420,20 @@ class Aisle_Album_Media {
      *              opened at their old address.
      */
     public static function hide($id) {
+        $cover   = self::get_cover($id);
+        $context = self::read_move_context($id);
+
         update_post_meta($id, self::UNAPPROVED, 1);
         self::set_status($id, 'private');
 
         // Before 1.4.0, WordPress saved a video's cover picture as a public attachment.
-        $cover = self::get_cover($id);
         if ($cover) {
             self::hide($cover);
         }
-        self::move($id, true);
+        $moved = self::move($id, true, $context);
+        if ($moved && !$cover) {
+            return true;
+        }
         return !self::is_exposed($id);
     }
 
@@ -475,7 +553,7 @@ class Aisle_Album_Media {
         }
 
         // Wedding Photo Uploader 1.4.0 used this one. Before, only scripts were blocked there.
-        $uploads = wp_upload_dir(null, false);
+        $uploads = self::get_upload_dir();
         $old_dir = $uploads['basedir'] . '/wedding-photos';
         if (!self::is_inside($path, $old_dir) || !is_readable($old_dir . '/.htaccess')) {
             return false;
@@ -489,14 +567,43 @@ class Aisle_Album_Media {
     }
 
     /**
+     * Read attachment file path, metadata, backup keys and pending move state while
+     * the post_meta cache is still warm.
+     */
+    private static function read_move_context($id) {
+        $backups = array();
+        foreach (self::BACKUPS as $key) {
+            $backups[$key] = get_post_meta($id, $key, true);
+        }
+        return array(
+            'file'     => get_attached_file($id, true),
+            'metadata' => wp_get_attachment_metadata($id, true),
+            'backups'  => $backups,
+            'has_plan' => is_array(get_post_meta($id, self::MOVE, true)),
+        );
+    }
+
+    /**
      * Names of all files belonging to an attachment, the main one first.
      *
      * @return string[]
      */
     private static function get_file_names($id, $file) {
-        $names    = array($file);
-        $metadata = wp_get_attachment_metadata($id, true);
-        $lists    = array();
+        $backups = array();
+        foreach (self::BACKUPS as $key) {
+            $backups[$key] = get_post_meta($id, $key, true);
+        }
+        return self::extract_file_names($file, wp_get_attachment_metadata($id, true), $backups);
+    }
+
+    /**
+     * Extract unique basenames from already-loaded attachment metadata and backups.
+     *
+     * @return string[]
+     */
+    private static function extract_file_names($file, $metadata, $backups) {
+        $names = array($file);
+        $lists = array();
         if (is_array($metadata)) {
             $names[] = $metadata['original_image'] ?? '';
             foreach (self::SIZE_LISTS as $key) {
@@ -504,7 +611,7 @@ class Aisle_Album_Media {
             }
         }
         foreach (self::BACKUPS as $key) {
-            $lists[] = (array) get_post_meta($id, $key, true);
+            $lists[] = (array) ($backups[$key] ?? array());
         }
         array_walk_recursive($lists, function ($value, $key) use (&$names) {
             if ($key === 'file') {
@@ -515,13 +622,12 @@ class Aisle_Album_Media {
     }
 
     /**
-     * Whether any of an attachment's files is where the database says. The main one may be
-     * gone while others are left.
+     * Whether any of the given file names exists in $dir.
      */
-    private static function has_files($id, $file) {
+    private static function any_file_exists($dir, $names) {
         clearstatcache();
-        foreach (self::get_file_names($id, $file) as $name) {
-            if (file_exists(dirname($file) . '/' . $name)) {
+        foreach ($names as $name) {
+            if (file_exists($dir . '/' . $name)) {
                 return true;
             }
         }
@@ -529,17 +635,40 @@ class Aisle_Album_Media {
     }
 
     /**
+     * Whether any of an attachment's files is where the database says. The main one may be
+     * gone while others are left.
+     */
+    private static function has_files($id, $file) {
+        return self::any_file_exists(dirname($file), self::get_file_names($id, $file));
+    }
+
+    /**
      * Move an attachment's files into the private directory, or out of it.
      *
+     * @param int        $id         Attachment ID.
+     * @param bool       $to_private True to move into the private directory, false to move out.
+     * @param array|null $context    Optional pre-read move context from read_move_context().
      * @return bool False if they could not all be moved.
      */
-    private static function move($id, $to_private) {
-        if (!self::finish_move($id)) {
-            return false;
+    private static function move($id, $to_private, $context = null) {
+        $has_plan = $context !== null ? !empty($context['has_plan']) : is_array(get_post_meta($id, self::MOVE, true));
+        if ($has_plan) {
+            if (!self::finish_move($id)) {
+                return false;
+            }
+            $context = null;
         }
 
-        $file = get_attached_file($id, true);
-        if (!$file || !self::has_files($id, $file)) {
+        if ($context === null) {
+            $context = self::read_move_context($id);
+        }
+
+        $file = $context['file'];
+        if (!$file) {
+            return true; // Some sites keep media on another server.
+        }
+        $names = self::extract_file_names($file, $context['metadata'], $context['backups']);
+        if (!self::any_file_exists(dirname($file), $names)) {
             return true; // Some sites keep media on another server.
         }
 
@@ -554,12 +683,11 @@ class Aisle_Album_Media {
                 return true;
             }
             $target = self::get_dir() . '/approved';
-            if (!wp_mkdir_p($target)) {
+            if (!self::ensure_dir($target)) {
                 return false;
             }
         }
 
-        $names = self::get_file_names($id, $file);
         $taken = array_filter($names, function ($name) use ($target) {
             return file_exists($target . '/' . $name);
         });
@@ -568,13 +696,16 @@ class Aisle_Album_Media {
             ? self::rename_all($names, self::get_random_name())
             : array_combine($names, $names);
 
-        update_post_meta($id, self::MOVE, wp_slash(array(
+        $plan = array(
             'from'  => dirname($file),
             'to'    => $target,
             'file'  => wp_basename($file),
             'names' => $renamed,
-        )));
-        return self::finish_move($id);
+        );
+        // $has_plan was already cleared above, so self::MOVE does not exist yet;
+        // add_post_meta() with $unique = false avoids a post_meta cache-miss reload.
+        add_post_meta($id, self::MOVE, wp_slash($plan), false);
+        return self::finish_move($id, $plan, $context);
     }
 
     /**
@@ -584,13 +715,18 @@ class Aisle_Album_Media {
      * sizes. So the database always points at the file, and nothing is copied, put back
      * or deleted.
      *
+     * @param int        $id      Attachment ID.
+     * @param array|null $plan    Optional in-memory move plan just written to self::MOVE.
+     * @param array|null $context Optional pre-read move context from read_move_context().
      * @return bool False if a file could not be moved. The plan is then kept to try again,
      *              unless nothing has moved yet or none of the files can be found.
      */
-    private static function finish_move($id) {
-        $plan = get_post_meta($id, self::MOVE, true);
-        if (!is_array($plan)) {
-            return true;
+    private static function finish_move($id, $plan = null, $context = null) {
+        if ($plan === null) {
+            $plan = get_post_meta($id, self::MOVE, true);
+            if (!is_array($plan)) {
+                return true;
+            }
         }
 
         clearstatcache();
@@ -609,13 +745,17 @@ class Aisle_Album_Media {
 
         // Repeat this even if the main file is up to date: it may have stopped halfway. If
         // the picture was edited since, it has another name, and the database is right.
-        $new_file = $plan['to'] . '/' . $plan['names'][$plan['file']];
-        if (in_array(wp_basename(get_attached_file($id, true)), array($plan['file'], wp_basename($new_file)), true)) {
-            self::update_file_names($id, $new_file, $plan['names']);
+        $new_file     = $plan['to'] . '/' . $plan['names'][$plan['file']];
+        $current_file = ($context !== null && isset($context['file'])) ? $context['file'] : get_attached_file($id, true);
+        if (in_array(wp_basename($current_file), array($plan['file'], wp_basename($new_file)), true)) {
+            self::update_file_names($id, $new_file, $plan['names'], $context);
         }
 
         $complete = true;
         foreach (array_keys($plan['names']) as $name) {
+            if ($name === $plan['file']) {
+                continue;
+            }
             $complete = self::move_file($plan, $name) && $complete;
         }
         if ($complete) {
@@ -638,15 +778,19 @@ class Aisle_Album_Media {
      * Point an attachment at its moved files. Safe to repeat: names that were replaced
      * already are not among the old ones.
      */
-    private static function update_file_names($id, $new_file, $renamed) {
+    private static function update_file_names($id, $new_file, $renamed, $context = null) {
         foreach (self::BACKUPS as $key) {
-            $backups = get_post_meta($id, $key, true);
+            $backups = ($context !== null && isset($context['backups']) && array_key_exists($key, $context['backups']))
+                ? $context['backups'][$key]
+                : get_post_meta($id, $key, true);
             if (is_array($backups)) {
                 update_post_meta($id, $key, wp_slash(self::rename_sizes($backups, $renamed)));
             }
         }
 
-        $metadata = wp_get_attachment_metadata($id, true);
+        $has_old_meta = $context !== null && array_key_exists('metadata', $context);
+        $old_metadata = $has_old_meta ? $context['metadata'] : wp_get_attachment_metadata($id, true);
+        $metadata     = $old_metadata;
         if (is_array($metadata)) {
             if (isset($metadata['file'])) {
                 $metadata['file'] = _wp_relative_upload_path($new_file);
@@ -659,10 +803,36 @@ class Aisle_Album_Media {
                     $metadata[$key] = self::rename_sizes($metadata[$key], $renamed);
                 }
             }
-            wp_update_attachment_metadata($id, $metadata);
+            if ($has_old_meta && !empty($old_metadata)) {
+                // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core WordPress hook mirrored from wp_update_attachment_metadata().
+                $filtered = apply_filters('wp_update_attachment_metadata', $metadata, $id);
+                if ($filtered) {
+                    if ($filtered !== $old_metadata && !update_post_meta($id, '_wp_attachment_metadata', wp_slash($filtered), wp_slash($old_metadata))) {
+                        wp_update_attachment_metadata($id, $metadata);
+                    }
+                } else {
+                    delete_post_meta($id, '_wp_attachment_metadata');
+                }
+            } else {
+                wp_update_attachment_metadata($id, $metadata);
+            }
         }
 
-        update_attached_file($id, $new_file);
+        if ($context !== null && !empty($context['file'])) {
+            $old_rel = _wp_relative_upload_path($context['file']);
+            // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core WordPress hook mirrored from update_attached_file().
+            $filtered_file = apply_filters('update_attached_file', $new_file, $id);
+            if ($filtered_file) {
+                $new_rel = _wp_relative_upload_path($filtered_file);
+                if ($new_rel !== $old_rel && !update_post_meta($id, '_wp_attached_file', wp_slash($new_rel), wp_slash($old_rel))) {
+                    update_attached_file($id, $new_file);
+                }
+            } else {
+                delete_post_meta($id, '_wp_attached_file');
+            }
+        } else {
+            update_attached_file($id, $new_file);
+        }
     }
 
     private static function get_new_name($name, $renamed) {

@@ -71,6 +71,14 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                         </select>
                         <input type="submit" class="button action" value="<?php esc_attr_e('Apply', 'aisle-album'); ?>">
                     </div>
+                    <div id="wpu-bulk-status" class="wpu-bulk-status" role="status" aria-live="polite" hidden>
+                        <span class="spinner" aria-hidden="true"></span>
+                        <span class="wpu-bulk-status-text"></span>
+                        <span class="wpu-bulk-status-actions" hidden>
+                            <button type="button" class="button button-small wpu-bulk-retry"><?php esc_html_e('Retry remaining', 'aisle-album'); ?></button>
+                            <button type="button" class="button button-small wpu-bulk-reload"><?php esc_html_e('Reload page', 'aisle-album'); ?></button>
+                        </span>
+                    </div>
                 </div>
 
                 <table class="wp-list-table widefat fixed striped">
