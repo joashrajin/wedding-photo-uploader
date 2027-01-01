@@ -31,6 +31,13 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
     $aisle_album_tab
 ));
 // phpcs:enable
+
+$aisle_album_total = 0;
+if (!empty($aisle_album_counts)) {
+    foreach ($aisle_album_counts as $aisle_album_count_row) {
+        $aisle_album_total += absint($aisle_album_count_row->total);
+    }
+}
 ?>
 
 <div class="wrap">
@@ -50,7 +57,56 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
 
     <div class="tab-content">
         <?php if (empty($aisle_album_items)): ?>
-            <p><?php echo esc_html($aisle_album_tabs[$aisle_album_tab]['empty']); ?></p>
+            <?php if ($aisle_album_tab === 'pending' && $aisle_album_total === 0): ?>
+                <section class="wpu-getting-started-card" aria-labelledby="wpu-getting-started-heading">
+                    <div class="wpu-getting-started-header">
+                        <h2 id="wpu-getting-started-heading"><?php esc_html_e('Get started with Wedding Media', 'aisle-album'); ?></h2>
+                        <p><?php esc_html_e('No guest uploads yet. Publish your upload and gallery pages in three quick steps.', 'aisle-album'); ?></p>
+                    </div>
+                    <ol class="wpu-getting-started-steps">
+                        <li class="wpu-getting-started-step">
+                            <span class="wpu-getting-started-step-number" aria-hidden="true">1</span>
+                            <div class="wpu-getting-started-step-body">
+                                <h3><?php esc_html_e('Add the guest upload form', 'aisle-album'); ?></h3>
+                                <p><?php esc_html_e('Create a page and insert the Wedding Media Uploader block from the Media category.', 'aisle-album'); ?></p>
+                            </div>
+                        </li>
+                        <li class="wpu-getting-started-step">
+                            <span class="wpu-getting-started-step-number" aria-hidden="true">2</span>
+                            <div class="wpu-getting-started-step-body">
+                                <h3><?php esc_html_e('Add the approved gallery', 'aisle-album'); ?></h3>
+                                <p><?php esc_html_e('Create a second page and insert the Wedding Media Gallery block to show approved photos and videos.', 'aisle-album'); ?></p>
+                            </div>
+                        </li>
+                        <li class="wpu-getting-started-step">
+                            <span class="wpu-getting-started-step-number" aria-hidden="true">3</span>
+                            <div class="wpu-getting-started-step-body">
+                                <h3><?php esc_html_e('Review limits and privacy', 'aisle-album'); ?></h3>
+                                <p><?php esc_html_e('Check your notification email, file size limits, and optional Event Access Code.', 'aisle-album'); ?></p>
+                            </div>
+                        </li>
+                    </ol>
+                    <div class="wpu-getting-started-actions">
+                        <?php if (current_user_can('edit_pages')): ?>
+                            <a href="<?php echo esc_url(admin_url('post-new.php?post_type=page')); ?>" class="button button-primary">
+                                <?php esc_html_e('Create a Page', 'aisle-album'); ?>
+                            </a>
+                        <?php endif; ?>
+                        <a href="<?php echo esc_url(admin_url('admin.php?page=' . Aisle_Album_Admin::SETTINGS_PAGE)); ?>" class="button button-secondary">
+                            <?php esc_html_e('Open Settings', 'aisle-album'); ?>
+                        </a>
+                    </div>
+                </section>
+            <?php elseif ($aisle_album_tab === 'pending'): ?>
+                <p class="wpu-empty-state">
+                    <?php esc_html_e('You’re all caught up — nothing is waiting for review.', 'aisle-album'); ?>
+                    <a class="wpu-empty-settings-link" href="<?php echo esc_url(admin_url('admin.php?page=' . Aisle_Album_Admin::SETTINGS_PAGE)); ?>">
+                        <?php esc_html_e('Settings', 'aisle-album'); ?>
+                    </a>
+                </p>
+            <?php else: ?>
+                <p><?php echo esc_html($aisle_album_tabs[$aisle_album_tab]['empty']); ?></p>
+            <?php endif; ?>
         <?php else: ?>
             <form method="post" action="" id="wpu-bulk-form">
                 <?php wp_nonce_field('aisle_album_bulk', 'bulk_nonce'); ?>

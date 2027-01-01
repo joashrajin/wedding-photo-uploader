@@ -8,7 +8,12 @@
   "icon": "format-gallery",
   "keywords": [
     "aisle album",
-    "guest photos"
+    "guest photos",
+    "wedding",
+    "gallery",
+    "photo",
+    "video",
+    "album"
   ],
   "description": "Display approved wedding photos and videos in a beautiful gallery layout",
   "supports": {
