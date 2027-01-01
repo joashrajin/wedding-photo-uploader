@@ -19,10 +19,12 @@ function aisle_album_uninstall_site() {
     delete_option('aisle_album_version');
     delete_option('aisle_album_settings');
     delete_option('aisle_album_taken_over');
+    delete_option('aisle_album_media_meta_backfilled');
     delete_option('aisle_album_upgrading.lock');
     delete_transient('aisle_album_notified');
     delete_transient('aisle_album_upgrade_failed');
     delete_post_meta_by_key('_aisle_album_unapproved');
+    delete_post_meta_by_key('_aisle_album_media');
     delete_post_meta_by_key('_aisle_album_cleaned');
     delete_post_meta_by_key('_aisle_album_move');
 

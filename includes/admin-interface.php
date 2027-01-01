@@ -56,12 +56,14 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                 <?php wp_nonce_field('aisle_album_bulk', 'bulk_nonce'); ?>
                 <input type="hidden" name="current_tab" value="<?php echo esc_attr($aisle_album_tab); ?>">
 
-                <div class="tablenav top">
+                <div class="tablenav top wpu-bulk-toolbar">
                     <div class="alignleft actions bulkactions">
                         <label for="wpu-bulk-action" class="screen-reader-text"><?php esc_html_e('Select bulk action', 'aisle-album'); ?></label>
                         <select name="bulk_action" id="wpu-bulk-action">
                             <option value="-1"><?php esc_html_e('Bulk Actions', 'aisle-album'); ?></option>
-                            <?php if ($aisle_album_tab !== 'approved'): ?>
+                            <?php if ($aisle_album_tab === 'approved'): ?>
+                                <option value="download_zip"><?php esc_html_e('Download ZIP', 'aisle-album'); ?></option>
+                            <?php else: ?>
                                 <option value="approve"><?php esc_html_e('Approve', 'aisle-album'); ?></option>
                             <?php endif; ?>
                             <?php if ($aisle_album_tab !== 'rejected'): ?>
@@ -71,6 +73,17 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                         </select>
                         <input type="submit" class="button action" value="<?php esc_attr_e('Apply', 'aisle-album'); ?>">
                     </div>
+                    <?php if ($aisle_album_tab === 'approved'): ?>
+                        <p class="wpu-bulk-hint">
+                            <?php
+                            echo esc_html(sprintf(
+                                /* translators: %d: maximum number of items per ZIP export */
+                                __('Selected items download with guest-prefixed filenames (up to %d items).', 'aisle-album'),
+                                $this->get_zip_max_items()
+                            ));
+                            ?>
+                        </p>
+                    <?php endif; ?>
                 </div>
 
                 <table class="wp-list-table widefat fixed striped">
@@ -130,24 +143,51 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                                     </span>
                                 </td>
                                 <td>
-                                    <?php
-                                    foreach (array('approve' => __('Approve', 'aisle-album'), 'reject' => __('Reject', 'aisle-album')) as $aisle_album_action => $aisle_album_label):
-                                        if ($aisle_album_tab === ($aisle_album_action === 'approve' ? 'approved' : 'rejected')
-                                            && ($aisle_album_action === 'approve' || !Aisle_Album_Media::is_exposed($aisle_album_item->image_id))) {
-                                            continue;
-                                        }
-                                        $aisle_album_link = add_query_arg(array(
-                                            'page'     => 'aisle-album',
-                                            'tab'      => $aisle_album_tab,
-                                            'action'   => $aisle_album_action,
-                                            'photo_id' => $aisle_album_item->id,
-                                        ), admin_url('admin.php'));
-                                        ?>
-                                        <a href="<?php echo esc_url(wp_nonce_url($aisle_album_link, 'aisle_album_item')); ?>"
-                                           class="button <?php echo $aisle_album_action === 'approve' ? 'button-primary' : 'button-secondary'; ?>">
-                                            <?php echo esc_html($aisle_album_label); ?>
-                                        </a>
-                                    <?php endforeach; ?>
+                                    <div class="wpu-row-actions">
+                                        <?php if ($aisle_album_tab === 'approved'): ?>
+                                            <?php
+                                            if ($aisle_album_url):
+                                                $aisle_album_download_link = add_query_arg(array(
+                                                    'page'     => 'aisle-album',
+                                                    'tab'      => 'approved',
+                                                    'action'   => 'download',
+                                                    'photo_id' => $aisle_album_item->id,
+                                                ), admin_url('admin.php'));
+                                                ?>
+                                                <a href="<?php echo esc_url(wp_nonce_url($aisle_album_download_link, 'aisle_album_item')); ?>"
+                                                   class="button button-primary">
+                                                    <?php esc_html_e('Download', 'aisle-album'); ?>
+                                                </a>
+                                            <?php endif; ?>
+                                            <?php
+                                            $aisle_album_media_link = get_edit_post_link($aisle_album_item->image_id, 'raw');
+                                            if ($aisle_album_media_link):
+                                                ?>
+                                                <a href="<?php echo esc_url($aisle_album_media_link); ?>"
+                                                   class="button button-secondary">
+                                                    <?php esc_html_e('Media Library', 'aisle-album'); ?>
+                                                </a>
+                                            <?php endif; ?>
+                                        <?php endif; ?>
+                                        <?php
+                                        foreach (array('approve' => __('Approve', 'aisle-album'), 'reject' => __('Reject', 'aisle-album')) as $aisle_album_action => $aisle_album_label):
+                                            if ($aisle_album_tab === ($aisle_album_action === 'approve' ? 'approved' : 'rejected')
+                                                && ($aisle_album_action === 'approve' || !Aisle_Album_Media::is_exposed($aisle_album_item->image_id))) {
+                                                continue;
+                                            }
+                                            $aisle_album_link = add_query_arg(array(
+                                                'page'     => 'aisle-album',
+                                                'tab'      => $aisle_album_tab,
+                                                'action'   => $aisle_album_action,
+                                                'photo_id' => $aisle_album_item->id,
+                                            ), admin_url('admin.php'));
+                                            ?>
+                                            <a href="<?php echo esc_url(wp_nonce_url($aisle_album_link, 'aisle_album_item')); ?>"
+                                               class="button <?php echo $aisle_album_action === 'approve' ? 'button-primary' : 'button-secondary'; ?>">
+                                                <?php echo esc_html($aisle_album_label); ?>
+                                            </a>
+                                        <?php endforeach; ?>
+                                    </div>
                                 </td>
                             </tr>
                         <?php endforeach; ?>

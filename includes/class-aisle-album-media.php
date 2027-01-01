@@ -26,6 +26,11 @@ class Aisle_Album_Media {
     const UNAPPROVED = '_aisle_album_unapproved';
 
     /**
+     * Marks attachments uploaded through the plugin, so the Media Library can filter them.
+     */
+    const MEDIA = '_aisle_album_media';
+
+    /**
      * Marks photos whose camera data has been removed.
      */
     const CLEANED = '_aisle_album_cleaned';
@@ -337,6 +342,7 @@ class Aisle_Album_Media {
         }
         self::set_status($id, 'inherit');
         delete_post_meta($id, self::UNAPPROVED);
+        update_post_meta($id, self::MEDIA, 1);
         return true;
     }
 
@@ -759,5 +765,124 @@ class Aisle_Album_Media {
         fclose($handle);
         // phpcs:enable
         exit;
+    }
+
+    /**
+     * Build a safe, guest-prefixed download filename from an uploader name and original filename.
+     *
+     * Output contains only ASCII alphanumeric characters, hyphens, underscores, and dots,
+     * preventing path traversal, ZIP slip, and HTTP header injection.
+     *
+     * @param string $uploader_name     Guest name stored in the uploads table.
+     * @param string $original_filename Original filename stored in the uploads table.
+     * @param string $actual_file_path  Optional path to the stored file on disk (used to match the real extension, e.g. converted HEIC -> JPG).
+     * @return string
+     */
+    public static function build_download_filename($uploader_name, $original_filename, $actual_file_path = '') {
+        $guest = preg_replace('/[\x00-\x1F\x7F]+/', '', (string) $uploader_name);
+        $guest = remove_accents($guest);
+        $guest = strtolower((string) preg_replace('/[^a-zA-Z0-9]+/', '-', $guest));
+        $guest = trim(substr($guest, 0, 60), '-');
+        if ($guest === '') {
+            $guest = 'guest';
+        }
+
+        $clean_original = preg_replace('/[\x00-\x1F\x7F]+/', '', (string) $original_filename);
+        $clean_original = sanitize_file_name(wp_basename($clean_original));
+
+        $stem = (string) pathinfo($clean_original, PATHINFO_FILENAME);
+        $stem = remove_accents($stem);
+        $stem = strtolower((string) preg_replace('/[^a-zA-Z0-9._-]+/', '-', $stem));
+        $stem = trim(substr($stem, 0, 100), '.-_');
+        if ($stem === '') {
+            $stem = 'media';
+        }
+
+        $ext = '';
+        if ($actual_file_path !== '') {
+            $ext = strtolower((string) pathinfo(wp_basename($actual_file_path), PATHINFO_EXTENSION));
+        }
+        if ($ext === '') {
+            $ext = strtolower((string) pathinfo($clean_original, PATHINFO_EXTENSION));
+        }
+        $ext = (string) preg_replace('/[^a-z0-9]/', '', $ext);
+
+        return $guest . '-' . $stem . ($ext !== '' ? '.' . $ext : '');
+    }
+
+    /**
+     * Ensure a filename is unique within a case-insensitive set of already-used names.
+     *
+     * @param string   $filename   Candidate filename.
+     * @param string[] $used_names Map of lowercased filenames already taken (modified in place).
+     * @return string
+     */
+    public static function deduplicate_filename($filename, &$used_names) {
+        $key = strtolower($filename);
+        if (!isset($used_names[$key])) {
+            $used_names[$key] = true;
+            return $filename;
+        }
+
+        $ext  = (string) pathinfo($filename, PATHINFO_EXTENSION);
+        $stem = $ext !== '' ? substr($filename, 0, -strlen($ext) - 1) : $filename;
+        $n    = 2;
+        do {
+            $candidate = $stem . '-' . $n . ($ext !== '' ? '.' . $ext : '');
+            $key       = strtolower($candidate);
+            $n++;
+        } while (isset($used_names[$key]));
+
+        $used_names[$key] = true;
+        return $candidate;
+    }
+
+    /**
+     * Stream a local file as a browser download with a safe Content-Disposition header.
+     * The caller must check permissions and verify the file may be downloaded.
+     *
+     * @param string $path          Absolute path to the file on disk.
+     * @param string $download_name Suggested filename for the browser.
+     * @param string $mime_type     Optional MIME type; detected from file if empty.
+     */
+    public static function send_download($path, $download_name, $mime_type = '') {
+        $safe_name = (string) preg_replace('/[^a-zA-Z0-9._-]/', '-', wp_basename((string) $download_name));
+        $safe_name = trim($safe_name, '.-');
+        if ($safe_name === '') {
+            $safe_name = 'download';
+        }
+
+        if ($mime_type === '') {
+            $type      = wp_check_filetype(wp_basename($path), Aisle_Album_Form::MIME_TYPES);
+            $mime_type = !empty($type['type']) ? $type['type'] : 'application/octet-stream';
+        }
+
+        // phpcs:disable WordPress.WP.AlternativeFunctions -- Streams a local file in chunks, which WP_Filesystem cannot do.
+        $handle = is_file($path) ? fopen($path, 'rb') : false;
+        if (!$handle) {
+            wp_die(esc_html__('File missing', 'aisle-album'), '', array('response' => 404));
+        }
+
+        $size = (int) filesize($path);
+
+        while (ob_get_level()) {
+            ob_end_clean();
+        }
+        nocache_headers();
+        header('Content-Type: ' . $mime_type);
+        header('Content-Disposition: attachment; filename="' . $safe_name . '"');
+        header('Content-Length: ' . $size);
+        header('X-Content-Type-Options: nosniff');
+
+        while (!feof($handle) && !connection_aborted()) {
+            $chunk = fread($handle, MB_IN_BYTES);
+            if ($chunk === false || $chunk === '') {
+                break;
+            }
+            echo $chunk; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Binary file download data.
+            flush();
+        }
+        fclose($handle);
+        // phpcs:enable
     }
 }
