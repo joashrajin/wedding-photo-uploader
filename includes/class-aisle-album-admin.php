@@ -512,7 +512,8 @@ class Aisle_Album_Admin {
             __('Notification Email', 'aisle-album'),
             array($this, 'render_notification_email_field'),
             'aisle_album_settings_group',
-            'aisle_album_main_section'
+            'aisle_album_main_section',
+            array('label_for' => 'aisle_album_notification_email')
         );
 
         add_settings_field(
@@ -520,7 +521,8 @@ class Aisle_Album_Admin {
             __('Maximum Photo Size (MB)', 'aisle-album'),
             array($this, 'render_max_file_size_field'),
             'aisle_album_settings_group',
-            'aisle_album_main_section'
+            'aisle_album_main_section',
+            array('label_for' => 'aisle_album_max_file_size')
         );
 
         add_settings_field(
@@ -528,7 +530,8 @@ class Aisle_Album_Admin {
             __('Maximum Video Size (MB)', 'aisle-album'),
             array($this, 'render_video_max_size_field'),
             'aisle_album_settings_group',
-            'aisle_album_main_section'
+            'aisle_album_main_section',
+            array('label_for' => 'aisle_album_video_max_size')
         );
 
         add_settings_field(
@@ -536,7 +539,8 @@ class Aisle_Album_Admin {
             __('Maximum Files Per Uploader', 'aisle-album'),
             array($this, 'render_max_files_field'),
             'aisle_album_settings_group',
-            'aisle_album_main_section'
+            'aisle_album_main_section',
+            array('label_for' => 'aisle_album_max_files')
         );
 
         add_settings_field(
@@ -544,7 +548,8 @@ class Aisle_Album_Admin {
             __('Maximum Files in Total', 'aisle-album'),
             array($this, 'render_global_max_uploads_field'),
             'aisle_album_settings_group',
-            'aisle_album_main_section'
+            'aisle_album_main_section',
+            array('label_for' => 'aisle_album_global_max_uploads')
         );
 
         add_settings_field(
@@ -638,8 +643,8 @@ class Aisle_Album_Admin {
         $options = get_option('aisle_album_settings', array());
         $value = isset($options['notification_email']) ? $options['notification_email'] : get_option('admin_email');
         ?>
-        <input type="email" name="aisle_album_settings[notification_email]" value="<?php echo esc_attr($value); ?>" class="regular-text">
-        <p class="description"><?php esc_html_e('You get an email here when the first new file arrives, and then no more for 15 minutes. Check Wedding Media for files that came in after it.', 'aisle-album'); ?></p>
+        <input type="email" id="aisle_album_notification_email" name="aisle_album_settings[notification_email]" value="<?php echo esc_attr($value); ?>" class="regular-text" aria-describedby="aisle_album_notification_email_description">
+        <p id="aisle_album_notification_email_description" class="description"><?php esc_html_e('You get an email here when the first new file arrives, and then no more for 15 minutes. Check Wedding Media for files that came in after it.', 'aisle-album'); ?></p>
         <?php
     }
 
@@ -652,8 +657,8 @@ class Aisle_Album_Admin {
         $options = get_option('aisle_album_settings', array());
         $value = isset($options['max_file_size']) ? absint($options['max_file_size']) : 200;
         ?>
-        <input type="number" name="aisle_album_settings[max_file_size]" value="<?php echo esc_attr($value); ?>" min="1" max="500" class="small-text">
-        <p class="description"><?php esc_html_e('Maximum size in megabytes for an uploaded photo (1–500).', 'aisle-album'); ?></p>
+        <input type="number" id="aisle_album_max_file_size" name="aisle_album_settings[max_file_size]" value="<?php echo esc_attr($value); ?>" min="1" max="500" class="small-text" aria-describedby="aisle_album_max_file_size_description">
+        <p id="aisle_album_max_file_size_description" class="description"><?php esc_html_e('Maximum size in megabytes for an uploaded photo (1–500).', 'aisle-album'); ?></p>
         <?php
     }
 
@@ -666,8 +671,8 @@ class Aisle_Album_Admin {
         $options = get_option('aisle_album_settings', array());
         $value = isset($options['video_max_size']) ? absint($options['video_max_size']) : 500;
         ?>
-        <input type="number" name="aisle_album_settings[video_max_size]" value="<?php echo esc_attr($value); ?>" min="1" max="2000" class="small-text">
-        <p class="description"><?php esc_html_e('Maximum size in megabytes for an uploaded video (1–2000).', 'aisle-album'); ?></p>
+        <input type="number" id="aisle_album_video_max_size" name="aisle_album_settings[video_max_size]" value="<?php echo esc_attr($value); ?>" min="1" max="2000" class="small-text" aria-describedby="aisle_album_video_max_size_description">
+        <p id="aisle_album_video_max_size_description" class="description"><?php esc_html_e('Maximum size in megabytes for an uploaded video (1–2000).', 'aisle-album'); ?></p>
         <?php
     }
 
@@ -680,8 +685,8 @@ class Aisle_Album_Admin {
         $options = get_option('aisle_album_settings', array());
         $value = isset($options['max_files']) ? absint($options['max_files']) : 200;
         ?>
-        <input type="number" name="aisle_album_settings[max_files]" value="<?php echo esc_attr($value); ?>" min="1" max="1000" class="small-text">
-        <p class="description"><?php esc_html_e('Maximum number of files a single uploader name may submit (1–1000).', 'aisle-album'); ?></p>
+        <input type="number" id="aisle_album_max_files" name="aisle_album_settings[max_files]" value="<?php echo esc_attr($value); ?>" min="1" max="1000" class="small-text" aria-describedby="aisle_album_max_files_description">
+        <p id="aisle_album_max_files_description" class="description"><?php esc_html_e('Maximum number of files a single uploader name may submit (1–1000).', 'aisle-album'); ?></p>
         <?php
     }
 
@@ -693,8 +698,8 @@ class Aisle_Album_Admin {
     public function render_global_max_uploads_field() {
         $options = get_option('aisle_album_settings', array());
         ?>
-        <input type="number" name="aisle_album_settings[global_max_uploads]" value="<?php echo esc_attr(absint($options['global_max_uploads'] ?? 0)); ?>" min="0" max="100000" class="small-text">
-        <p class="description"><?php esc_html_e('Maximum number of files from all guests together (0 for no limit).', 'aisle-album'); ?></p>
+        <input type="number" id="aisle_album_global_max_uploads" name="aisle_album_settings[global_max_uploads]" value="<?php echo esc_attr(absint($options['global_max_uploads'] ?? 0)); ?>" min="0" max="100000" class="small-text" aria-describedby="aisle_album_global_max_uploads_description">
+        <p id="aisle_album_global_max_uploads_description" class="description"><?php esc_html_e('Maximum number of files from all guests together (0 for no limit).', 'aisle-album'); ?></p>
         <?php
     }
 
