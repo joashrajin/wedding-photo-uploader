@@ -13,6 +13,7 @@ if (!defined('ABSPATH')) {
 class Aisle_Album_Admin {
     const PAGE          = 'aisle-album';
     const SETTINGS_PAGE = 'aisle-album-settings';
+    const MEDIA_FILTER  = 'aisle_album_filter';
 
     /**
      * Hook suffixes of the plugin's admin screens.
@@ -31,11 +32,34 @@ class Aisle_Album_Admin {
         add_action('admin_notices', array($this, 'render_waiting_sites_notice'));
         add_action('network_admin_notices', array($this, 'render_waiting_sites_notice'));
         add_action('admin_enqueue_scripts', array($this, 'enqueue_assets'));
+        add_action('wp_enqueue_media', array($this, 'enqueue_media_assets'));
         add_action('admin_init', array($this, 'suggest_privacy_policy'));
         add_action('delete_attachment', array($this, 'forget_attachment'));
         add_action('wp_ajax_aisle_album_preview', array($this, 'send_preview'));
+        add_action('restrict_manage_posts', array($this, 'render_media_library_filter'));
         add_filter('ajax_query_attachments_args', array($this, 'leave_out_unapproved'));
         add_action('pre_get_posts', array($this, 'leave_out_unapproved_in_list'));
+    }
+
+    /**
+     * Load the Media Library grid view filter script whenever WordPress enqueues media views in wp-admin.
+     */
+    public function enqueue_media_assets() {
+        if (!is_admin()) {
+            return;
+        }
+        wp_enqueue_script(
+            'aisle-album-media-filter',
+            AISLE_ALBUM_URL . 'assets/js/media-library-filter.js',
+            array('media-views'),
+            AISLE_ALBUM_VERSION,
+            true
+        );
+        wp_localize_script('aisle-album-media-filter', 'aisleAlbumMediaFilter', array(
+            'param'        => self::MEDIA_FILTER,
+            'allLabel'     => __('All media sources', 'aisle-album'),
+            'weddingLabel' => __('Wedding Media', 'aisle-album'),
+        ));
     }
 
     /**
@@ -86,7 +110,7 @@ class Aisle_Album_Admin {
     }
 
     /**
-     * Approve or reject one item from its link in the moderation table.
+     * Approve, reject, or download one item from its link in the moderation table.
      */
     public function handle_single_action() {
         if (!isset($_GET['page'], $_GET['action'], $_GET['photo_id']) || $_GET['page'] !== self::PAGE) {
@@ -98,8 +122,13 @@ class Aisle_Album_Admin {
 
         $action = sanitize_key($_GET['action']);
         $tab    = isset($_GET['tab']) ? sanitize_key($_GET['tab']) : 'pending';
-        if (!in_array($action, array('approve', 'reject'), true)) {
+        if (!in_array($action, array('approve', 'reject', 'download'), true)) {
             wp_die(esc_html__('Invalid action', 'aisle-album'));
+        }
+
+        if ($action === 'download') {
+            $this->handle_download(absint($_GET['photo_id']), $tab);
+            return;
         }
 
         $outcomes = $this->apply_to_all($action, array(absint($_GET['photo_id'])), $tab);
@@ -124,16 +153,167 @@ class Aisle_Album_Admin {
 
         $action = sanitize_key($_POST['bulk_action']);
         $tab    = isset($_POST['current_tab']) ? sanitize_key($_POST['current_tab']) : 'pending';
-        $ids    = isset($_POST['photo_ids']) ? array_filter(array_map('absint', (array) $_POST['photo_ids'])) : array();
+        $ids    = isset($_POST['photo_ids']) ? array_values(array_unique(array_filter(array_map('absint', (array) $_POST['photo_ids'])))) : array();
 
-        if (!in_array($action, array('approve', 'reject', 'delete'), true)) {
+        if (!in_array($action, array('approve', 'reject', 'delete', 'download_zip'), true)) {
             $this->redirect($tab, 'no_action');
         }
         if (!$ids) {
             $this->redirect($tab, 'no_items');
         }
 
+        if ($action === 'download_zip') {
+            if ($tab !== 'approved') {
+                $this->redirect($tab, 'no_action');
+            }
+            $this->handle_bulk_zip($ids, $tab);
+            return;
+        }
+
         $this->redirect($tab, $action, $this->apply_to_all($action, $ids, $tab));
+    }
+
+    /**
+     * Maximum number of items allowed in a single synchronous bulk ZIP export.
+     *
+     * @return int
+     */
+    public function get_zip_max_items() {
+        return max(1, (int) apply_filters('aisle_album_zip_max_items', 100));
+    }
+
+    /**
+     * Maximum total bytes allowed in a single synchronous bulk ZIP export.
+     *
+     * @return int
+     */
+    public function get_zip_max_bytes() {
+        return max(MB_IN_BYTES, (int) apply_filters('aisle_album_zip_max_bytes', 250 * MB_IN_BYTES));
+    }
+
+    /**
+     * Stream a single approved upload to the administrator with a readable guest-prefixed filename.
+     */
+    private function handle_download($id, $tab) {
+        global $wpdb;
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table.
+        $item = $wpdb->get_row($wpdb->prepare(
+            "SELECT id, image_id, uploader_name, filename, status FROM {$wpdb->prefix}aisle_album_uploads WHERE id = %d",
+            $id
+        ));
+
+        if (!$item || $item->status !== 'approved' || get_post_meta($item->image_id, Aisle_Album_Media::UNAPPROVED, true)) {
+            wp_die(esc_html__('This file is not available for download.', 'aisle-album'), '', array('response' => 403));
+        }
+
+        $path = get_attached_file($item->image_id, true);
+        if (!$path || !is_file($path) || !is_readable($path)) {
+            $this->redirect('approved', 'download_missing');
+        }
+        if (Aisle_Album_Media::is_private_path($path)) {
+            wp_die(esc_html__('This file is not available for download.', 'aisle-album'), '', array('response' => 403));
+        }
+
+        $download_name = Aisle_Album_Media::build_download_filename($item->uploader_name, $item->filename, $path);
+        Aisle_Album_Media::send_download($path, $download_name);
+        exit;
+    }
+
+    /**
+     * Package selected approved uploads into a temporary ZIP archive and stream it to the administrator.
+     *
+     * @param int[]  $ids Selected upload IDs.
+     * @param string $tab Current tab slug.
+     */
+    private function handle_bulk_zip($ids, $tab) {
+        global $wpdb;
+
+        if (!class_exists('ZipArchive')) {
+            $this->redirect($tab, 'zip_unavailable');
+        }
+
+        $max_items = $this->get_zip_max_items();
+        if (count($ids) > $max_items) {
+            $this->redirect($tab, 'zip_too_many_items', array('count' => count($ids)));
+        }
+
+        $placeholders = implode(', ', array_fill(0, count($ids), '%d'));
+        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The plugin's own table; placeholders match $ids.
+        $items = $wpdb->get_results($wpdb->prepare(
+            "SELECT id, image_id, uploader_name, filename FROM {$wpdb->prefix}aisle_album_uploads WHERE status = 'approved' AND id IN ($placeholders) ORDER BY date_uploaded DESC, id DESC",
+            $ids
+        ));
+        // phpcs:enable
+
+        $max_bytes   = $this->get_zip_max_bytes();
+        $total_bytes = 0;
+        $files       = array();
+        $used_names  = array();
+
+        foreach ((array) $items as $item) {
+            if (get_post_meta($item->image_id, Aisle_Album_Media::UNAPPROVED, true)) {
+                continue;
+            }
+            $path = get_attached_file($item->image_id, true);
+            if (!$path || !is_file($path) || !is_readable($path) || Aisle_Album_Media::is_private_path($path)) {
+                continue;
+            }
+            $size = (int) filesize($path);
+            $total_bytes += $size;
+            if ($total_bytes > $max_bytes) {
+                $this->redirect($tab, 'zip_too_large');
+            }
+            $candidate  = Aisle_Album_Media::build_download_filename($item->uploader_name, $item->filename, $path);
+            $entry_name = Aisle_Album_Media::deduplicate_filename($candidate, $used_names);
+            $files[]    = array('path' => $path, 'name' => $entry_name);
+        }
+
+        if (!$files) {
+            $this->redirect($tab, 'zip_empty');
+        }
+
+        if (!function_exists('wp_tempnam')) {
+            require_once ABSPATH . 'wp-admin/includes/file.php';
+        }
+        $temp_file = wp_tempnam('aisle-album-export.zip');
+        if (!$temp_file) {
+            $this->redirect($tab, 'zip_failed');
+        }
+
+        $cleanup = function () use (&$temp_file) {
+            if ($temp_file && file_exists($temp_file)) {
+                wp_delete_file($temp_file);
+                $temp_file = '';
+            }
+        };
+        register_shutdown_function($cleanup);
+
+        $zip = new ZipArchive();
+        if ($zip->open($temp_file, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+            $cleanup();
+            $this->redirect($tab, 'zip_failed');
+        }
+
+        foreach ($files as $entry) {
+            if (!$zip->addFile($entry['path'], $entry['name'])) {
+                $zip->close();
+                $cleanup();
+                $this->redirect($tab, 'zip_failed');
+            }
+            // Photos and videos are already compressed; storing avoids wasted CPU and memory.
+            $zip->setCompressionName($entry['name'], ZipArchive::CM_STORE);
+        }
+
+        if (!$zip->close() || !is_file($temp_file)) {
+            $cleanup();
+            $this->redirect($tab, 'zip_failed');
+        }
+
+        $archive_name = 'wedding-media-' . gmdate('Y-m-d') . '.zip';
+        Aisle_Album_Media::send_download($temp_file, $archive_name, 'application/zip');
+        $cleanup();
+        exit;
     }
 
     /**
@@ -340,6 +520,39 @@ class Aisle_Album_Admin {
                 $type    = 'error';
                 $message = __('Please select at least one item.', 'aisle-album');
                 break;
+            case 'download_missing':
+                $type    = 'error';
+                $message = __('This file could not be found on the server and could not be downloaded.', 'aisle-album');
+                break;
+            case 'zip_unavailable':
+                $type    = 'error';
+                $message = __('Bulk ZIP export requires the PHP ZipArchive extension, which is not enabled on this server. Ask your host to enable the zip extension, or download files individually.', 'aisle-album');
+                break;
+            case 'zip_too_many_items':
+                $type    = 'error';
+                $message = sprintf(
+                    /* translators: 1: selected item count, 2: maximum items allowed per ZIP export */
+                    __('You selected %1$d items, which exceeds the limit of %2$d items per ZIP export. Please select fewer items and try again.', 'aisle-album'),
+                    $count,
+                    $this->get_zip_max_items()
+                );
+                break;
+            case 'zip_too_large':
+                $type    = 'error';
+                $message = sprintf(
+                    /* translators: %s: maximum total size such as "250 MB" */
+                    __('The selected files exceed the maximum size of %s per ZIP export. Please select fewer or smaller items and try again.', 'aisle-album'),
+                    size_format($this->get_zip_max_bytes())
+                );
+                break;
+            case 'zip_empty':
+                $type    = 'error';
+                $message = __('None of the selected approved files could be found on the server.', 'aisle-album');
+                break;
+            case 'zip_failed':
+                $type    = 'error';
+                $message = __('The ZIP archive could not be created. Please make sure the temporary directory is writable and try again.', 'aisle-album');
+                break;
             default:
                 return;
         }
@@ -402,17 +615,55 @@ class Aisle_Album_Admin {
     }
 
     /**
-     * Keep unapproved uploads out of the Media Library and the media picker.
+     * Add a Wedding Media filter dropdown to the Media Library list view.
+     *
+     * @param string $post_type Post type of the current list table.
+     */
+    public function render_media_library_filter($post_type) {
+        if ($post_type !== 'attachment') {
+            return;
+        }
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Standard Media Library filter dropdown.
+        $selected = isset($_GET[self::MEDIA_FILTER]) ? sanitize_key($_GET[self::MEDIA_FILTER]) : '';
+        ?>
+        <label for="aisle-album-media-filter" class="screen-reader-text"><?php esc_html_e('Filter by media source', 'aisle-album'); ?></label>
+        <select name="<?php echo esc_attr(self::MEDIA_FILTER); ?>" id="aisle-album-media-filter">
+            <option value=""><?php esc_html_e('All media sources', 'aisle-album'); ?></option>
+            <option value="wedding_media" <?php selected($selected, 'wedding_media'); ?>><?php esc_html_e('Wedding Media', 'aisle-album'); ?></option>
+        </select>
+        <?php
+    }
+
+    /**
+     * Keep unapproved uploads out of the Media Library and the media picker, and apply
+     * the Wedding Media filter when requested from the Grid view or media modal.
      */
     public function leave_out_unapproved($query) {
-        $approved = array(
-            'key'     => Aisle_Album_Media::UNAPPROVED,
-            'compare' => 'NOT EXISTS',
+        $clauses = array(
+            array(
+                'key'     => Aisle_Album_Media::UNAPPROVED,
+                'compare' => 'NOT EXISTS',
+            ),
         );
+
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Media Library AJAX query verified by core.
+        $requested_filter = isset($query[self::MEDIA_FILTER])
+            ? sanitize_key($query[self::MEDIA_FILTER])
+            : (isset($_REQUEST['query'][self::MEDIA_FILTER]) ? sanitize_key(wp_unslash($_REQUEST['query'][self::MEDIA_FILTER])) : '');
+        unset($query[self::MEDIA_FILTER]);
+
+        if ($requested_filter === 'wedding_media') {
+            $clauses[] = array(
+                'key'     => Aisle_Album_Media::MEDIA,
+                'compare' => 'EXISTS',
+            );
+        }
+
         // Nested, because another plugin's conditions may be joined with OR.
-        $query['meta_query'] = empty($query['meta_query']) // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Admin only, and few posts have this key.
-            ? array($approved)
-            : array('relation' => 'AND', $query['meta_query'], $approved);
+        $meta_condition = count($clauses) === 1 ? $clauses[0] : array_merge(array('relation' => 'AND'), $clauses);
+        $query['meta_query'] = empty($query['meta_query']) // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Admin only, and few posts have these keys.
+            ? array($meta_condition)
+            : array('relation' => 'AND', $query['meta_query'], $meta_condition);
         return $query;
     }
 
@@ -422,8 +673,13 @@ class Aisle_Album_Admin {
     public function leave_out_unapproved_in_list($query) {
         global $pagenow;
         if ($pagenow === 'upload.php' && is_admin() && $query->is_main_query()) {
-            $args = $this->leave_out_unapproved(array('meta_query' => $query->get('meta_query'))); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- As above.
-            $query->set('meta_query', $args['meta_query']);
+            $args = array('meta_query' => $query->get('meta_query')); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- As above.
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Standard Media Library filter query arg.
+            if (isset($_GET[self::MEDIA_FILTER])) {
+                $args[self::MEDIA_FILTER] = sanitize_key($_GET[self::MEDIA_FILTER]);
+            }
+            $filtered = $this->leave_out_unapproved($args);
+            $query->set('meta_query', $filtered['meta_query']);
         }
     }
 

@@ -194,14 +194,42 @@
     margin-bottom: 12px;
 }
 
+.tablenav.top.wpu-bulk-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    height: auto;
+}
+
+.tablenav.top.wpu-bulk-toolbar .bulkactions {
+    float: none;
+    padding: 0;
+}
+
+.wpu-bulk-hint {
+    margin: 0;
+    color: #646970;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
 .bulkactions select {
     border-radius: 6px;
     min-height: 32px;
 }
 
 /* Action buttons: even spacing in the Actions column */
-.wp-list-table td .button {
-    margin: 2px 6px 2px 0;
+.wpu-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.wp-list-table td .wpu-row-actions .button {
+    margin: 0;
 }
 
 /* Tab bar: a touch more breathing room */

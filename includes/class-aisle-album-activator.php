@@ -27,6 +27,11 @@ class Aisle_Album_Activator {
     const TAKEN_OVER = 'aisle_album_taken_over';
 
     /**
+     * Set when existing uploads have been backfilled with the persistent media meta key.
+     */
+    const MEDIA_META_BACKFILLED = 'aisle_album_media_meta_backfilled';
+
+    /**
      * The old plugin's main file, in the plugins directory.
      */
     const OLD_PLUGIN = 'wedding-photo-uploader/wedding-photo-uploader.php';
@@ -57,7 +62,9 @@ class Aisle_Album_Activator {
     private static function is_outdated() {
         // On a network, neither activate() nor pause() may have run for this site since the
         // old plugin was last used on it.
-        return get_option('aisle_album_version') !== AISLE_ALBUM_VERSION || (is_multisite() && self::has_old_data());
+        return get_option('aisle_album_version') !== AISLE_ALBUM_VERSION
+            || !get_option(self::MEDIA_META_BACKFILLED)
+            || (is_multisite() && self::has_old_data());
     }
 
     /**
@@ -147,7 +154,7 @@ class Aisle_Album_Activator {
     public static function pause() {
         // Run the installer again afterwards, to take over what the old plugin collects now.
         // Until then, nothing may say that this is done.
-        foreach (array('aisle_album_version', self::TAKEN_OVER) as $option) {
+        foreach (array('aisle_album_version', self::TAKEN_OVER, self::MEDIA_META_BACKFILLED) as $option) {
             if (get_option($option)) {
                 delete_option($option);
             }
@@ -204,6 +211,11 @@ class Aisle_Album_Activator {
 
         if ($complete && !get_option('aisle_album_version')) {
             $complete = self::sort_files();
+        }
+
+        if ($complete && !get_option(self::MEDIA_META_BACKFILLED)) {
+            self::backfill_media_meta();
+            update_option(self::MEDIA_META_BACKFILLED, 1);
         }
 
         if ($complete) {
@@ -264,6 +276,7 @@ class Aisle_Album_Activator {
 
         delete_option(self::TAKEN_OVER); // Left from an earlier time, if any.
         delete_option('aisle_album_version'); // So that the files are sorted, too.
+        delete_option(self::MEDIA_META_BACKFILLED); // So migrated uploads get the media marker.
         if (!self::has_table('aisle_album_uploads')) {
             return false;
         }
@@ -288,7 +301,7 @@ class Aisle_Album_Activator {
             }
         }
 
-        foreach (array('unapproved', 'cleaned', 'move') as $key) {
+        foreach (array('unapproved', 'cleaned', 'move', 'media') as $key) {
             $ids = $wpdb->get_col($wpdb->prepare("SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s", '_wedding_photo_uploader_' . $key));
             if ($ids) {
                 $wpdb->update($wpdb->postmeta, array('meta_key' => '_aisle_album_' . $key), array('meta_key' => '_wedding_photo_uploader_' . $key));
@@ -400,5 +413,28 @@ class Aisle_Album_Activator {
         }
         // phpcs:enable
         return $complete;
+    }
+
+    /**
+     * Backfill the persistent wedding media meta key for existing guest uploads so they
+     * appear under the Media Library's Wedding Media filter.
+     */
+    private static function backfill_media_meta() {
+        global $wpdb;
+
+        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One-off upgrade of the plugin's own data.
+        $ids = $wpdb->get_col($wpdb->prepare(
+            "SELECT DISTINCT u.image_id
+            FROM {$wpdb->prefix}aisle_album_uploads u
+            INNER JOIN {$wpdb->posts} p ON p.ID = u.image_id AND p.post_type = 'attachment'
+            LEFT JOIN {$wpdb->postmeta} pm ON pm.post_id = u.image_id AND pm.meta_key = %s
+            WHERE pm.meta_id IS NULL",
+            Aisle_Album_Media::MEDIA
+        ));
+        // phpcs:enable
+
+        foreach ($ids as $image_id) {
+            update_post_meta((int) $image_id, Aisle_Album_Media::MEDIA, 1);
+        }
     }
 }

@@ -38,7 +38,7 @@ jQuery(function($) {
         if (problem) {
             e.preventDefault();
             window.alert(problem);
-        } else if (!window.confirm(text.confirm[action])) {
+        } else if (text.confirm[action] && !window.confirm(text.confirm[action])) {
             e.preventDefault();
         }
     });

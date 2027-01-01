@@ -438,12 +438,17 @@ class Aisle_Album_Form {
             return $this->get_photo_error($name);
         }
 
+        $meta_input = array(Aisle_Album_Media::MEDIA => 1);
+        if ($kind === 'photo' && !$is_heic) {
+            $meta_input[Aisle_Album_Media::CLEANED] = 1;
+        }
+
         $attach_id = wp_insert_attachment(array(
             'post_mime_type' => $upload['type'],
             'post_title'     => preg_replace('/\.[^.]+$/', '', $name),
             'post_content'   => '',
             'post_status'    => 'private', // Made public when an admin approves it.
-            'meta_input'     => $kind === 'photo' && !$is_heic ? array(Aisle_Album_Media::CLEANED => 1) : array(),
+            'meta_input'     => $meta_input,
         ), $upload['file'], 0, true);
         if (is_wp_error($attach_id)) {
             return $this->get_save_error($name);
