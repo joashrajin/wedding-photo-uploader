@@ -15,7 +15,8 @@
     "lint:js": "wp-scripts lint-js",
     "lint:md:docs": "wp-scripts lint-md-docs",
     "lint:pkg-json": "wp-scripts lint-pkg-json",
-    "packages-update": "wp-scripts packages-update"
+    "packages-update": "wp-scripts packages-update",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@wordpress/block-editor": "^12.15.0",

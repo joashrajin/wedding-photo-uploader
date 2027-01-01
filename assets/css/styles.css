@@ -269,11 +269,20 @@
     box-shadow: 0 0 0 3px rgba(34, 113, 177, 0.18);
 }
 
+.wedding-photo-uploader .form-group input[type="text"][aria-invalid="true"] {
+    border-color: #b91c1c;
+}
+
 /* Drag & drop area refinements (additive over existing .drag-drop-area). */
 .wedding-photo-uploader .drag-drop-area {
     border-radius: 10px;
     border-color: #cfcfd8;
     background: #fafafb;
+}
+
+.wedding-photo-uploader .drag-drop-area:focus-within {
+    border-color: #2271b1;
+    box-shadow: 0 0 0 3px rgba(34, 113, 177, 0.18);
 }
 
 .wedding-photo-uploader .drag-drop-area.dragging {
@@ -309,15 +318,18 @@
     box-shadow: 0 0 0 3px rgba(34, 113, 177, 0.45);
 }
 
-/* Status banner — the rendered element is #upload-messages.wpu-status-message,
-   which gains .success / .error / .info at runtime. */
-.wpu-status-message {
+/* Status and error banners — #upload-messages (role="status") and
+   #upload-errors (role="alert"). Empty containers collapse so layout
+   spacing stays unchanged while live regions remain in the DOM. */
+.wpu-status-message,
+#upload-errors {
     margin-top: 16px;
 }
 
 .wpu-status-message.success,
 .wpu-status-message.error,
-.wpu-status-message.info {
+.wpu-status-message.info,
+#upload-errors {
     padding: 12px 14px;
     border-radius: 8px;
     border: 1px solid transparent;
@@ -330,7 +342,8 @@
     border-color: #b7e0c2;
 }
 
-.wpu-status-message.error {
+.wpu-status-message.error,
+#upload-errors {
     background: #fdeaea;
     color: #7f1d1d;
     border-color: #f3c2c2;
@@ -341,6 +354,15 @@
     color: #0c4a6e;
     border-color: #c2dcf3;
     text-align: left;
+}
+
+.wpu-status-message:empty,
+#upload-errors:empty {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    height: 0;
+    overflow: hidden;
 }
 
 /* Gallery Styles */
