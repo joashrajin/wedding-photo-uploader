@@ -1,4 +1,4 @@
-jQuery(document).ready(function($) {
+jQuery(function($) {
     const form = $('#wedding-photo-form');
     const submitButton = $('#submit-photos');
     const messagesDiv = $('#upload-messages');
