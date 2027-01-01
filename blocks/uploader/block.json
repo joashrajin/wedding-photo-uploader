@@ -2,10 +2,14 @@
   "$schema": "https://schemas.wp.org/trunk/block.json",
   "apiVersion": 3,
   "name": "wedding-photo-uploader/photo-form",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "title": "Wedding Media Uploader",
   "category": "widgets",
   "icon": "format-gallery",
+  "keywords": [
+    "aisle album",
+    "guest photos"
+  ],
   "description": "Upload form for wedding photos and videos requiring approval",
   "supports": {
     "html": false,
@@ -49,8 +53,7 @@
       "default": "5px"
     }
   },
-  "textdomain": "wedding-photo-uploader",
+  "textdomain": "aisle-album",
   "editorScript": "file:./build/index.js",
-  "editorStyle": "file:./build/style-index.css",
-  "style": "file:./build/style-index.css"
+  "editorStyle": "file:./build/style-index.css"
 }

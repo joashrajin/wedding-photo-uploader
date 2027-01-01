@@ -52,14 +52,14 @@ export default function Edit({ attributes, setAttributes }) {
   return (
     <>
       <InspectorControls>
-        <PanelBody title={__('Form Settings', 'wedding-photo-uploader')}>
+        <PanelBody title={__('Form Settings', 'aisle-album')}>
           <TextControl
-            label={__('Submit Button Text', 'wedding-photo-uploader')}
+            label={__('Submit Button Text', 'aisle-album')}
             value={submitButtonText}
             onChange={(value) => setAttributes({ submitButtonText: value })}
           />
           <RangeControl
-            label={__('Border Radius', 'wedding-photo-uploader')}
+            label={__('Border Radius', 'aisle-album')}
             value={parseInt(borderRadius)}
             onChange={(value) => setAttributes({ borderRadius: value + 'px' })}
             min={0}
@@ -67,22 +67,22 @@ export default function Edit({ attributes, setAttributes }) {
           />
         </PanelBody>
         <PanelColorSettings
-          title={__('Color Settings', 'wedding-photo-uploader')}
+          title={__('Color Settings', 'aisle-album')}
           initialOpen={false}
           colorSettings={[
             {
               value: attributes.backgroundColor,
               onChange: (color) => setAttributes({ backgroundColor: color }),
-              label: __('Background Color', 'wedding-photo-uploader'),
+              label: __('Background Color', 'aisle-album'),
             },
             {
               value: attributes.textColor,
               onChange: (color) => setAttributes({ textColor: color }),
-              label: __('Text Color', 'wedding-photo-uploader'),
+              label: __('Text Color', 'aisle-album'),
             },
           ]}
         />
-        <PanelBody title={__('Typography', 'wedding-photo-uploader')} initialOpen={false}>
+        <PanelBody title={__('Typography', 'aisle-album')} initialOpen={false}>
           <FontSizePicker
             value={attributes.fontSize}
             onChange={(size) => setAttributes({ fontSize: size })}
@@ -97,7 +97,7 @@ export default function Edit({ attributes, setAttributes }) {
             className="wedding-photo-uploader-title"
             value={title}
             onChange={(value) => setAttributes({ title: value })}
-            placeholder={__('Enter form title', 'wedding-photo-uploader')}
+            placeholder={__('Enter form title', 'aisle-album')}
           />
           
           <RichText
@@ -105,28 +105,28 @@ export default function Edit({ attributes, setAttributes }) {
             className="wedding-photo-uploader-description"
             value={description}
             onChange={(value) => setAttributes({ description: value })}
-            placeholder={__('Enter form description', 'wedding-photo-uploader')}
+            placeholder={__('Enter form description', 'aisle-album')}
           />
           
           <div className="wedding-photo-uploader-form-preview">
             <div className="form-fields-preview">
               <div className="form-field-preview">
-                <label>{__('Your Name *', 'wedding-photo-uploader')}</label>
+                <label>{__('Your Name *', 'aisle-album')}</label>
                 <div className="input-preview"></div>
               </div>
               <div className="form-field-preview">
-                <label>{__('Select Photos & Videos *', 'wedding-photo-uploader')}</label>
+                <label>{__('Select Photos & Videos *', 'aisle-album')}</label>
                 <div className="file-input-preview"></div>
               </div>
             </div>
             
             <div className="submit-button-preview">
-              {submitButtonText || __('Upload Media', 'wedding-photo-uploader')}
+              {submitButtonText || __('Upload Media', 'aisle-album')}
             </div>
           </div>
           
           <p className="wedding-photo-uploader-note">
-            {__('This is a preview. The actual form will appear on the front end.', 'wedding-photo-uploader')}
+            {__('This is a preview. The actual form will appear on the front end.', 'aisle-album')}
           </p>
         </div>
       </div>

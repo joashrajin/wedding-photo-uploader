@@ -1,6 +1,6 @@
 /* Moderation screen: photo preview and bulk actions. */
 jQuery(function($) {
-    const text = window.weddingPhotoUploaderAdmin;
+    const text = window.aisleAlbumAdmin;
     const modal = $('#wpu-photo-modal');
     let lastFocused = null;
 

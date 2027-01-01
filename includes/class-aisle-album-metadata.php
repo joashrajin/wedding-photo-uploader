@@ -6,14 +6,14 @@
  * colour profiles and animation are untouched, and it needs no image library.
  * Only the parts needed to display the picture are kept, plus its orientation.
  *
- * @package Wedding_Photo_Uploader
+ * @package Aisle_Album
  */
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
-class Wedding_Photo_Uploader_Metadata {
+class Aisle_Album_Metadata {
     /**
      * PNG chunks that affect how the picture looks. All others are dropped.
      */

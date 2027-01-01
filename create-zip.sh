@@ -3,14 +3,14 @@
 # Builds the distributable plugin zip (the file you upload to WordPress).
 #
 # The version is read directly from the plugin header in
-# wedding-photo-uploader.php so it can never drift out of sync with the code.
+# aisle-album.php so it can never drift out of sync with the code.
 # Bump "Version:" there (and in package.json) and this script follows.
 
 set -euo pipefail
 
-PLUGIN_SLUG="wedding-photo-uploader"
+PLUGIN_SLUG="aisle-album"
 PLUGIN_DIR="${PLUGIN_SLUG}"          # temporary staging dir (WP expects this layout)
-MAIN_FILE="wedding-photo-uploader.php"
+MAIN_FILE="aisle-album.php"
 
 # Derive the version from the plugin header: " * Version: 1.1.6"
 VERSION=$(grep -iE "^[[:space:]]*\*[[:space:]]*Version:" "${MAIN_FILE}" \

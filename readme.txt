@@ -1,10 +1,10 @@
-=== Wedding Photo Uploader ===
+=== Aisle Album – Wedding Guest Photo Uploads ===
 Contributors: joashrajin
 Tags: wedding, photo, upload, gallery, video
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.4.0
+Stable tag: 1.5.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,7 +12,7 @@ Let wedding guests upload photos and videos, moderate them, and display approved
 
 == Description ==
 
-Wedding Photo Uploader lets your guests contribute their own photos and videos
+Aisle Album lets your guests contribute their own photos and videos
 from your special day. Uploads go into a moderation queue so you approve content
 before it appears, then approved media is shown in a responsive gallery that can
 be filtered and sorted.
@@ -32,8 +32,8 @@ Features:
 
 The plugin provides two blocks (no shortcodes are required):
 
-* **Uploader** (`wedding-photo-uploader/photo-form`) — the guest-facing upload form
-* **Gallery** (`wedding-photo-uploader/gallery`) — displays approved media with filtering and sorting
+* **Wedding Media Uploader** (`wedding-photo-uploader/photo-form`) — the guest-facing upload form
+* **Wedding Media Gallery** (`wedding-photo-uploader/gallery`) — displays approved media with filtering and sorting
 
 = Privacy =
 
@@ -59,10 +59,10 @@ https://github.com/andreknieriem/simplelightbox
 == Installation ==
 
 1. Upload the plugin zip via **Plugins → Add New → Upload Plugin**, or copy the
-   `wedding-photo-uploader` folder to `/wp-content/plugins/`.
+   `aisle-album` folder to `/wp-content/plugins/`.
 2. Activate the plugin through the **Plugins** screen in WordPress.
-3. Add the **Uploader** block to a page where guests will upload.
-4. Add the **Gallery** block to the page where approved media should appear.
+3. Add the **Wedding Media Uploader** block to a page where guests will upload.
+4. Add the **Wedding Media Gallery** block to the page where approved media should appear.
 5. Review and approve uploads under the plugin's admin moderation screen.
 
 == Frequently Asked Questions ==
@@ -82,20 +82,50 @@ shows what your server accepts. Your host can raise it.
 = Do uploads appear immediately? =
 
 No. Uploads enter a moderation queue and only appear in the gallery after you
-approve them. Until then the files are private, are stored under names that cannot be
-guessed, and are not listed anywhere public or in your Media Library.
+approve them. Until then they are not listed anywhere public or in your Media Library, and
+their files have names that cannot be guessed. On Apache, the files are also blocked from
+the web. On Nginx, that needs one extra step: see the question about Nginx below.
+
+= Where are the files stored? =
+
+In the plugin's own folder, `wp-content/uploads/aisle-album/`. Uploads that are not approved
+are in its `private` folder, and approved ones are in its `approved` folder. Files that you
+approved before version 1.5.0 stay where they were.
+
+= I used Wedding Photo Uploader. How do I move to Aisle Album? =
+
+Aisle Album is the new name of that plugin, and takes over its uploads and settings:
+
+1. Make a backup of your site, because this cannot be undone.
+2. If your site runs on Nginx, first add the rule from the next question, because uploads that
+   are not approved move to a new folder.
+3. Install and activate Aisle Album. It stays paused while the old plugin is active.
+4. Deactivate Wedding Photo Uploader, but **do not delete it yet**.
+5. Open **Wedding Media** in your dashboard and check that your uploads are there. After that,
+   you can delete Wedding Photo Uploader.
+
+On a multisite network, do this on every site that used the old plugin before you delete it:
+open the site's dashboard, make sure that Aisle Album is active there and Wedding Photo Uploader
+is not, and check that the uploads are listed. If Aisle Album is active for the whole network or
+on its main site, the network's Plugins screen lists the sites that are still missing.
+
+Your pages keep working, because the blocks are the same. If you used Aisle Album before and it
+has its own settings already, it keeps those.
 
 = My site runs on Nginx. Do I need to do anything? =
 
-On Apache, the plugin also blocks direct web access to uploads that are not approved.
-Nginx does not read those rules. The files still have names that cannot be guessed, but
-you can block them completely by adding this to your server configuration:
+Yes, one step is recommended. The plugin blocks direct web access to uploads that are not
+approved with an `.htaccess` file, which works on Apache and LiteSpeed. Nginx does not read
+that file, so there, somebody who has the exact address of an unapproved file can open it.
+The addresses are random and are not shown to visitors, but logged-in users who can write posts
+can find them. To block the files completely, add this to your server configuration, or ask
+your host to:
 
-`location ^~ /wp-content/uploads/wedding-photos/ { deny all; return 404; }`
+`location ^~ /wp-content/uploads/aisle-album/private/ { deny all; return 404; }`
 
 Change the path if your site uses a custom uploads directory. On a multisite network, add
 one rule for each site that uses the plugin, for example with
-`/wp-content/uploads/sites/2/wedding-photos/`.
+`/wp-content/uploads/sites/2/aisle-album/private/`.
 
 = How do I stop strangers from uploading? =
 
@@ -116,18 +146,23 @@ plugin, exclude the page with the upload form from the cache.
 = What happens to the photos if I delete the plugin? =
 
 They are kept. Deleting the plugin removes its settings and its list of uploads, but
-the photos and videos stay in your Media Library. Approve what you want to use first:
-items that were never approved stay private and blocked from the web.
+the photos and videos stay in your Media Library, so approve what you want to use first.
+
+Items that were never approved become visible to administrators in the Media Library, as
+private items. Their files stay in the `private` folder, under the same protection as
+before: blocked from the web on Apache, but on Nginx only if you added the rule above. If you
+do not want to keep them, delete them on the moderation screen before you delete the plugin.
 
 = Does it use shortcodes? =
 
-No — it provides two editor blocks (Uploader and Gallery).
+No — it provides two editor blocks (Wedding Media Uploader and Wedding Media Gallery).
 
 = Will I be notified when guests upload? =
 
 Yes. The site admin (the *Notification Email* address in the plugin settings)
-receives an email when new media is uploaded for review. Notifications are batched
-so a guest uploading many files only triggers one email.
+receives an email when the first new file arrives, and then no more for 15 minutes, so
+that a guest who uploads many files does not fill your inbox. Check the moderation screen for
+files that came in after the email.
 
 == Screenshots ==
 
@@ -137,6 +172,21 @@ so a guest uploading many files only triggers one email.
 4. The settings screen.
 
 == Changelog ==
+
+= 1.5.0 =
+* New name: Aisle Album. The plugin was called Wedding Photo Uploader before. It takes over
+  the uploads and settings of that plugin: see the FAQ before you delete the old one.
+* All uploads are now stored in the plugin's own folder, `uploads/aisle-album/`. Unapproved
+  files from earlier versions are moved there. Approved ones keep their address.
+* On Nginx, the folder to block has changed. See the FAQ.
+* Approving an item that is already approved no longer changes anything.
+* Two moderators, or two clicks, can no longer change the same item at the same time.
+* If an item cannot be deleted because its folder is not writable, the plugin now says so and
+  keeps the item in the list.
+* The rule that blocks the private folder on Apache is put back if it goes missing, for example
+  when a site is moved without its hidden files.
+* Developers: all filters now start with `aisle_album_` instead of `wedding_photo_uploader_`.
+* The FAQ now says exactly when unapproved files are blocked from the web.
 
 = 1.4.0 =
 * Privacy fix: uploads waiting for review, or rejected, are now private and stored
@@ -159,7 +209,7 @@ so a guest uploading many files only triggers one email.
   apply on the site, not only in the editor.
 * Fixed: HEIC, AVI and MKV files that some browsers send without a recognised type.
 * Fixed: both blocks now work in the editor on WordPress 5.8 to 6.5.
-* Fixed: the plugin's styles and scripts no longer load on, or affect, other pages.
+* Fixed: the plugin's scripts and the styles of its upload form no longer load on other pages.
 * Updated SimpleLightbox to 2.14.3.
 * Developers: all filters now start with `wedding_photo_uploader_` instead of `wpu_`.
 * There was no public version 1.3.0.
@@ -215,6 +265,9 @@ so a guest uploading many files only triggers one email.
   gallery display, email notifications, and upload progress tracking.
 
 == Upgrade Notice ==
+
+= 1.5.0 =
+Uploads are now stored in uploads/aisle-album/. On Nginx, update the rule that blocks unapproved files: see the FAQ.
 
 = 1.4.0 =
 Important privacy fix: uploads awaiting review are no longer publicly listed, and photos lose their location data. If you use the plugin's wpu_ filters, rename them to wedding_photo_uploader_.

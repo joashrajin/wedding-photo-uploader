@@ -1,6 +1,55 @@
-# Wedding Photo Uploader - Changelog
+# Aisle Album - Changelog
 
-## Version 1.4.0 (Current)
+## Version 1.5.0 (Current)
+**Release Date:** 2026-12-28
+**New name, and changes from the WordPress.org review**
+
+- Renamed from Wedding Photo Uploader to **Aisle Album**. The plugin folder, main file, text
+  domain and zip are now `aisle-album`. Block names and CSS classes are the same, so existing
+  pages and styles keep working.
+- The database table, options, post meta, filters and PHP names now start with `aisle_album`.
+  On its first run, the plugin takes over the data of Wedding Photo Uploader under these names,
+  so deleting the old plugin no longer deletes data that is still in use. See the README.
+  **Developers: rename `wedding_photo_uploader_*` filters to `aisle_album_*`.**
+- The plugin pauses itself, with a notice, while Wedding Photo Uploader is active. With both
+  running, each guest upload could be stored twice, once in public. It also stays paused when
+  only the current request leaves the old plugin out, as WordPress's recovery mode does.
+- On a multisite network, administrators of the network see which sites have not been taken over
+  yet, because deleting the old plugin removes its data on every site. The list is on the Plugins
+  screen of a site that is done, and on the network's own if the plugin is active for the network
+  or the main site.
+- If you go back to Wedding Photo Uploader by restoring a backup and switch again later, uploads
+  that it lists as pending or rejected stay that way, whatever Aisle Album had stored before.
+- All uploads are now stored in `uploads/aisle-album/`: unapproved ones in `private/`, approved
+  ones in `approved/`. Before, approving moved files to the normal uploads directory.
+  Unapproved files from earlier versions are moved on upgrade. Approved ones stay where they
+  are, so their addresses keep working. **On Nginx, update the rule that blocks the folder.**
+  A notice shows the new rule after the move.
+- Moving an upload's files now only goes forward: the main file, then the database, then the
+  other sizes. Nothing is copied, put back or deleted, so a move that is cut short cannot lose a
+  file, and is finished later.
+- Requests that change the same item now wait for each other.
+- Deleting an item now fails, and keeps it in the list, if the folder of one of its files is not
+  writable. Before, the file stayed online with nothing left that pointed to it.
+- Rejecting now also moves an item's other sizes when its main file is missing, and can be
+  repeated when only a video's cover picture could not be moved.
+- The gallery leaves out items that are being rejected at that moment, so it cannot print their
+  new private address.
+- The `.htaccess` file of the private folder is put back if it goes missing.
+- Approving an item that is already approved leaves it, and its address, alone.
+- A pending video whose folder is not writable can be approved where it is.
+- Camera data is only ever removed inside the private folder, so no temporary file is written
+  anywhere else.
+- Removed includes of WordPress admin files that are always loaded already.
+- The gallery no longer calls `generate_block_asset_handle()`.
+- The gallery's style for "No approved items yet" has its own class, `wedding-gallery-empty`,
+  and no longer applies to every `.no-items` element.
+- The FAQ now says exactly when unapproved files are blocked from the web, and the readme uses
+  the blocks' real names.
+
+---
+
+## Version 1.4.0
 **Release Date:** 2026-12-23
 **Privacy, abuse limits, bug fixes and WordPress.org review readiness**
 
@@ -53,7 +102,8 @@ combines them.
   on the front end.
 - The uploader block was missing from the editor before WordPress 6.6.
 - A global `input[type="file"]` rule hid file fields belonging to other plugins, and the
-  scripts and styles loaded on every page. They now load only with the blocks.
+  scripts and styles loaded on every page. The scripts and the form's styles now load only with
+  the blocks.
 - HEIC, AVI and MKV files were refused when the browser sent an empty or unusual type.
 - HEIC is only offered when the server can convert it. Otherwise it was accepted but
   could never be shown.
