@@ -37,21 +37,17 @@
     }
 
     .file-input-preview {
-      height: 110px;
+      min-height: 110px;
+      padding: 12px;
       background-color: #fafafb;
       border-radius: 10px;
       border: 2px dashed #cfcfd8;
-      position: relative;
-
-      &:after {
-        content: "Drag & drop photos here";
-        position: absolute;
-        top: 50%;
-        left: 50%;
-        transform: translate(-50%, -50%);
-        color: #6c6c78;
-        font-size: 14px;
-      }
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      color: #6c6c78;
+      font-size: 14px;
     }
   }
 

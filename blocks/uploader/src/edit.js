@@ -116,7 +116,9 @@ export default function Edit({ attributes, setAttributes }) {
               </div>
               <div className="form-field-preview">
                 <label>{__('Select Photos & Videos *', 'aisle-album')}</label>
-                <div className="file-input-preview"></div>
+                <div className="file-input-preview">
+                  <span>{__('Drag & drop photos and videos here or click to select', 'aisle-album')}</span>
+                </div>
               </div>
             </div>
             
