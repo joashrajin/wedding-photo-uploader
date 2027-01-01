@@ -13,6 +13,8 @@ if (!defined('ABSPATH')) {
 class Aisle_Album_Admin {
     const PAGE          = 'aisle-album';
     const SETTINGS_PAGE = 'aisle-album-settings';
+    const UPLOAD_BLOCK  = 'wedding-photo-uploader/photo-form';
+    const GALLERY_BLOCK = 'wedding-photo-uploader/gallery';
 
     /**
      * Hook suffixes of the plugin's admin screens.
@@ -23,7 +25,10 @@ class Aisle_Album_Admin {
 
     public function __construct() {
         add_action('admin_menu', array($this, 'add_admin_menu'));
+        add_action('admin_init', array($this, 'maybe_redirect_after_activation'));
         add_action('admin_init', array($this, 'register_settings'));
+        add_action('admin_init', array($this, 'handle_create_starter_pages'));
+        add_action('admin_init', array($this, 'handle_dismiss_setup'));
         add_action('admin_init', array($this, 'handle_single_action'));
         add_action('admin_init', array($this, 'handle_bulk_action'));
         add_action('admin_init', array($this, 'dismiss_taken_over_notice'));
@@ -36,6 +41,9 @@ class Aisle_Album_Admin {
         add_action('wp_ajax_aisle_album_preview', array($this, 'send_preview'));
         add_filter('ajax_query_attachments_args', array($this, 'leave_out_unapproved'));
         add_action('pre_get_posts', array($this, 'leave_out_unapproved_in_list'));
+        if (defined('AISLE_ALBUM_FILE')) {
+            add_filter('plugin_action_links_' . plugin_basename(AISLE_ALBUM_FILE), array($this, 'add_plugin_action_links'));
+        }
     }
 
     /**
@@ -49,9 +57,12 @@ class Aisle_Album_Admin {
         wp_enqueue_style('aisle-album-admin', AISLE_ALBUM_URL . 'assets/css/admin.css', array(), AISLE_ALBUM_VERSION);
         wp_enqueue_script('aisle-album-admin', AISLE_ALBUM_URL . 'assets/js/admin.js', array('jquery'), AISLE_ALBUM_VERSION, true);
         wp_localize_script('aisle-album-admin', 'aisleAlbumAdmin', array(
-            'noAction' => __('Please select a bulk action.', 'aisle-album'),
-            'noItems'  => __('Please select at least one item.', 'aisle-album'),
-            'confirm'  => array(
+            'noAction'   => __('Please select a bulk action.', 'aisle-album'),
+            'noItems'    => __('Please select at least one item.', 'aisle-album'),
+            'copyLink'   => __('Copy Link', 'aisle-album'),
+            'copied'     => __('Copied!', 'aisle-album'),
+            'copyFailed' => __('Could not copy link. Please copy it manually.', 'aisle-album'),
+            'confirm'    => array(
                 'approve' => __('Are you sure you want to approve the selected items?', 'aisle-album'),
                 'reject'  => __('Are you sure you want to reject the selected items?', 'aisle-album'),
                 'delete'  => __('Are you sure you want to delete the selected items? This action cannot be undone.', 'aisle-album'),
@@ -83,6 +94,277 @@ class Aisle_Album_Admin {
             self::SETTINGS_PAGE,
             array($this, 'render_settings_page')
         );
+    }
+
+    /**
+     * Redirect an administrator to Wedding Media once after single-plugin activation.
+     */
+    public function maybe_redirect_after_activation() {
+        if (!get_transient(Aisle_Album_Activator::ACTIVATION_REDIRECT)) {
+            return;
+        }
+        delete_transient(Aisle_Album_Activator::ACTIVATION_REDIRECT);
+
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Checking WordPress core bulk-activation and current page flags.
+        $is_bulk = isset($_GET['activate-multi']);
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Checking current admin page slug.
+        $page    = isset($_GET['page']) ? sanitize_key($_GET['page']) : '';
+        if (!current_user_can('manage_options') || wp_doing_ajax() || is_network_admin()
+            || (defined('WP_CLI') && WP_CLI) || $is_bulk || $page === self::PAGE) {
+            return;
+        }
+
+        wp_safe_redirect(admin_url('admin.php?page=' . self::PAGE));
+        exit;
+    }
+
+    /**
+     * Add Setup and Settings action links on the Plugins screen.
+     *
+     * @param string[] $links Existing plugin action links.
+     * @return string[]
+     */
+    public function add_plugin_action_links($links) {
+        if (!current_user_can('manage_options')) {
+            return $links;
+        }
+
+        $setup        = $this->get_setup_state();
+        $action_links = array();
+
+        if (!$setup['dismissed'] && !$setup['is_complete']) {
+            $action_links['setup'] = sprintf(
+                '<a href="%s">%s</a>',
+                esc_url(admin_url('admin.php?page=' . self::PAGE)),
+                esc_html__('Setup', 'aisle-album')
+            );
+        }
+
+        $action_links['settings'] = sprintf(
+            '<a href="%s">%s</a>',
+            esc_url(admin_url('admin.php?page=' . self::SETTINGS_PAGE)),
+            esc_html__('Settings', 'aisle-album')
+        );
+
+        return array_merge($action_links, $links);
+    }
+
+    /**
+     * Return a configured page ID if it points to a published page, or 0 otherwise.
+     *
+     * @param string $key Setting key ('upload_page_id' or 'gallery_page_id').
+     * @return int
+     */
+    private function get_linked_page_id($key) {
+        $settings = get_option('aisle_album_settings', array());
+        if (!is_array($settings) || empty($settings[$key])) {
+            return 0;
+        }
+        $page_id = absint($settings[$key]);
+        if ($page_id && get_post_type($page_id) === 'page' && get_post_status($page_id) === 'publish') {
+            return $page_id;
+        }
+        return 0;
+    }
+
+    /**
+     * Find an existing published page containing the given Gutenberg block.
+     *
+     * @param string $block_name Full block name, e.g. 'wedding-photo-uploader/photo-form'.
+     * @return int Matching page ID, or 0 if none found.
+     */
+    private function find_page_with_block($block_name) {
+        global $wpdb;
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Admin setup check for existing block pages.
+        $candidates = $wpdb->get_col($wpdb->prepare(
+            "SELECT ID FROM {$wpdb->posts} WHERE post_type = 'page' AND post_status = 'publish' AND post_content LIKE %s ORDER BY ID ASC LIMIT 20",
+            '%<!-- wp:' . $wpdb->esc_like($block_name) . '%'
+        ));
+
+        foreach ((array) $candidates as $post_id) {
+            $post_id = (int) $post_id;
+            if ($post_id && has_block($block_name, $post_id)) {
+                return $post_id;
+            }
+        }
+
+        return 0;
+    }
+
+    /**
+     * Build a summary of the current onboarding / setup state.
+     *
+     * @param int|null $total_uploads Optional total upload count across all statuses.
+     * @return array
+     */
+    public function get_setup_state($total_uploads = null) {
+        $settings = get_option('aisle_album_settings', array());
+        if (!is_array($settings)) {
+            $settings = array();
+        }
+
+        $upload_page_id  = $this->get_linked_page_id('upload_page_id');
+        $gallery_page_id = $this->get_linked_page_id('gallery_page_id');
+        $updated         = false;
+
+        // Auto-detect existing published block pages if the host has not explicitly set or cleared them yet.
+        if (!$upload_page_id && !array_key_exists('upload_page_id', $settings)) {
+            $detected = $this->find_page_with_block(self::UPLOAD_BLOCK);
+            if ($detected) {
+                $upload_page_id             = $detected;
+                $settings['upload_page_id'] = $detected;
+                $updated                    = true;
+            }
+        }
+        if (!$gallery_page_id && !array_key_exists('gallery_page_id', $settings)) {
+            $detected = $this->find_page_with_block(self::GALLERY_BLOCK);
+            if ($detected) {
+                $gallery_page_id             = $detected;
+                $settings['gallery_page_id'] = $detected;
+                $updated                     = true;
+            }
+        }
+        if ($updated) {
+            update_option('aisle_album_settings', $settings);
+        }
+
+        $pages_ready       = $upload_page_id > 0 && $gallery_page_id > 0;
+        $settings_reviewed = !empty($settings['settings_reviewed']);
+        $has_uploads       = $total_uploads !== null && $total_uploads > 0;
+        $step3_complete    = $upload_page_id > 0 && $has_uploads;
+
+        $completed_steps = ($pages_ready ? 1 : 0) + ($settings_reviewed ? 1 : 0) + ($step3_complete ? 1 : 0);
+
+        return array(
+            'upload_page'         => $this->describe_page($upload_page_id),
+            'gallery_page'        => $this->describe_page($gallery_page_id),
+            'pages_ready'         => $pages_ready,
+            'settings_reviewed'   => $settings_reviewed,
+            'step3_complete'      => $step3_complete,
+            'completed_steps'     => $completed_steps,
+            'total_steps'         => 3,
+            'is_complete'         => $pages_ready && $settings_reviewed,
+            'dismissed'           => !empty($settings['setup_dismissed']),
+            'notification_email'  => !empty($settings['notification_email']) ? $settings['notification_email'] : get_option('admin_email'),
+            'access_code_enabled' => !empty($settings['access_code_enabled']),
+        );
+    }
+
+    /**
+     * Return display metadata for a linked page, or null when unset/unpublished.
+     *
+     * @param int $page_id Published page ID.
+     * @return array|null
+     */
+    private function describe_page($page_id) {
+        if (!$page_id) {
+            return null;
+        }
+        return array(
+            'id'       => $page_id,
+            'title'    => get_the_title($page_id),
+            'view_url' => (string) get_permalink($page_id),
+            'edit_url' => (string) get_edit_post_link($page_id, 'raw'),
+        );
+    }
+
+    /**
+     * Create (or link existing) Upload and Gallery starter pages in one click.
+     */
+    public function handle_create_starter_pages() {
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Verified immediately below via check_admin_referer().
+        if (!isset($_POST['aisle_album_setup_action']) || $_POST['aisle_album_setup_action'] !== 'create_starter_pages') {
+            return;
+        }
+
+        $this->require_permission();
+        check_admin_referer('aisle_album_create_starter_pages', 'aisle_album_setup_nonce');
+
+        $settings = get_option('aisle_album_settings', array());
+        if (!is_array($settings)) {
+            $settings = array();
+        }
+
+        $targets = array(
+            'upload_page_id'  => array(
+                'block' => self::UPLOAD_BLOCK,
+                'title' => __('Share Wedding Photos', 'aisle-album'),
+            ),
+            'gallery_page_id' => array(
+                'block' => self::GALLERY_BLOCK,
+                'title' => __('Wedding Photo Gallery', 'aisle-album'),
+            ),
+        );
+
+        $created = 0;
+        $linked  = 0;
+        $errors  = 0;
+
+        foreach ($targets as $key => $target) {
+            if ($this->get_linked_page_id($key)) {
+                continue;
+            }
+
+            $existing = $this->find_page_with_block($target['block']);
+            if ($existing) {
+                $settings[$key] = $existing;
+                $linked++;
+                continue;
+            }
+
+            $page_id = wp_insert_post(array(
+                'post_title'   => $target['title'],
+                'post_content' => sprintf('<!-- wp:%s /-->', $target['block']),
+                'post_status'  => 'publish',
+                'post_type'    => 'page',
+            ), true);
+
+            if (is_wp_error($page_id) || !$page_id) {
+                $errors++;
+                continue;
+            }
+
+            $settings[$key] = (int) $page_id;
+            $created++;
+        }
+
+        update_option('aisle_album_settings', $settings);
+
+        if ($errors) {
+            $result = 'starter_pages_error';
+        } elseif ($created) {
+            $result = 'starter_pages_created';
+        } elseif ($linked) {
+            $result = 'starter_pages_linked';
+        } else {
+            $result = 'starter_pages_ready';
+        }
+
+        $this->redirect('pending', $result);
+    }
+
+    /**
+     * Dismiss the guided setup checklist from Wedding Media.
+     */
+    public function handle_dismiss_setup() {
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Verified immediately below via check_admin_referer().
+        if (!isset($_POST['aisle_album_setup_action']) || $_POST['aisle_album_setup_action'] !== 'dismiss_setup') {
+            return;
+        }
+
+        $this->require_permission();
+        check_admin_referer('aisle_album_dismiss_setup', 'aisle_album_dismiss_nonce');
+
+        $settings = get_option('aisle_album_settings', array());
+        if (!is_array($settings)) {
+            $settings = array();
+        }
+        $settings['setup_dismissed'] = true;
+        update_option('aisle_album_settings', $settings);
+
+        wp_safe_redirect(admin_url('admin.php?page=' . self::PAGE));
+        exit;
     }
 
     /**
@@ -340,6 +622,22 @@ class Aisle_Album_Admin {
                 $type    = 'error';
                 $message = __('Please select at least one item.', 'aisle-album');
                 break;
+            case 'starter_pages_created':
+                $count   = 1;
+                $message = __('Starter pages are published and linked. You can preview them below or copy your guest upload link.', 'aisle-album');
+                break;
+            case 'starter_pages_linked':
+                $count   = 1;
+                $message = __('Existing Upload and Gallery pages were detected and linked.', 'aisle-album');
+                break;
+            case 'starter_pages_ready':
+                $count   = 1;
+                $message = __('Your Upload and Gallery pages are already published and linked.', 'aisle-album');
+                break;
+            case 'starter_pages_error':
+                $type    = 'error';
+                $message = __('Could not create one or more starter pages. Please check your permissions and try again.', 'aisle-album');
+                break;
             default:
                 return;
         }
@@ -477,6 +775,9 @@ class Aisle_Album_Admin {
                 <form action="options.php" method="post">
                     <?php
                     settings_fields('aisle_album_settings_group');
+                    ?>
+                    <input type="hidden" name="aisle_album_settings[settings_form_submitted]" value="1">
+                    <?php
                     do_settings_sections('aisle_album_settings_group');
                     submit_button(__('Save Settings', 'aisle-album'));
                     ?>
@@ -554,6 +855,37 @@ class Aisle_Album_Admin {
             'aisle_album_settings_group',
             'aisle_album_main_section'
         );
+
+        add_settings_section(
+            'aisle_album_pages_section',
+            __('Pages & Setup', 'aisle-album'),
+            array($this, 'render_pages_section_description'),
+            'aisle_album_settings_group'
+        );
+
+        add_settings_field(
+            'aisle_album_upload_page_id',
+            __('Upload Page', 'aisle-album'),
+            array($this, 'render_upload_page_field'),
+            'aisle_album_settings_group',
+            'aisle_album_pages_section'
+        );
+
+        add_settings_field(
+            'aisle_album_gallery_page_id',
+            __('Gallery Page', 'aisle-album'),
+            array($this, 'render_gallery_page_field'),
+            'aisle_album_settings_group',
+            'aisle_album_pages_section'
+        );
+
+        add_settings_field(
+            'aisle_album_show_setup_checklist',
+            __('Setup Checklist', 'aisle-album'),
+            array($this, 'render_setup_checklist_field'),
+            'aisle_album_settings_group',
+            'aisle_album_pages_section'
+        );
     }
 
     /**
@@ -611,6 +943,27 @@ class Aisle_Album_Admin {
                 );
             }
         }
+
+        foreach (array('upload_page_id', 'gallery_page_id') as $page_key) {
+            if (array_key_exists($page_key, $input)) {
+                $page_id = absint($input[$page_key]);
+                $out[$page_key] = ($page_id && get_post_type($page_id) === 'page' && get_post_status($page_id) === 'publish')
+                    ? $page_id
+                    : 0;
+            }
+        }
+
+        if (isset($input['show_setup_checklist'])) {
+            $out['setup_dismissed'] = empty($input['show_setup_checklist']);
+        } elseif (isset($input['setup_dismissed'])) {
+            $out['setup_dismissed'] = (bool) $input['setup_dismissed'];
+        }
+        unset($out['show_setup_checklist']);
+
+        if (!empty($input['settings_form_submitted']) || !empty($input['settings_reviewed'])) {
+            $out['settings_reviewed'] = true;
+        }
+        unset($out['settings_form_submitted']);
 
         return $out;
     }
@@ -718,6 +1071,86 @@ class Aisle_Album_Admin {
                    placeholder="<?php echo $has_code ? esc_attr__('Enter a new code to change it', 'aisle-album') : esc_attr__('Enter a code', 'aisle-album'); ?>">
         </p>
         <p class="description"><?php esc_html_e('Capital letters matter. The code is stored scrambled and cannot be shown again, so note it down. Leave this empty to keep the current code.', 'aisle-album'); ?></p>
+        <?php
+    }
+
+    /**
+     * Render the Pages & Setup section description.
+     */
+    public function render_pages_section_description() {
+        echo '<p id="aisle-album-pages">' . esc_html__('Choose the published pages that hold your Wedding Media Uploader and Wedding Media Gallery blocks.', 'aisle-album') . '</p>';
+    }
+
+    /**
+     * Render the Upload Page selector.
+     */
+    public function render_upload_page_field() {
+        $this->render_page_dropdown_field(
+            'upload_page_id',
+            'aisle_album_upload_page_id',
+            __('Empty galleries link guests to this page when it is published.', 'aisle-album')
+        );
+    }
+
+    /**
+     * Render the Gallery Page selector.
+     */
+    public function render_gallery_page_field() {
+        $this->render_page_dropdown_field(
+            'gallery_page_id',
+            'aisle_album_gallery_page_id',
+            __('Page displaying your approved wedding photos and videos.', 'aisle-album')
+        );
+    }
+
+    /**
+     * Render a published-page dropdown selector with View/Edit links when linked.
+     *
+     * @param string $key         Option key inside aisle_album_settings.
+     * @param string $field_id    HTML id attribute.
+     * @param string $description Help text below the selector.
+     */
+    private function render_page_dropdown_field($key, $field_id, $description) {
+        $selected = $this->get_linked_page_id($key);
+        wp_dropdown_pages(array(
+            'name'              => 'aisle_album_settings[' . $key . ']',
+            'id'                => $field_id,
+            'selected'          => $selected,
+            'show_option_none'  => __('— None —', 'aisle-album'),
+            'option_none_value' => '0',
+            'post_status'       => array('publish'),
+        ));
+        if ($selected) {
+            $view_url = get_permalink($selected);
+            $edit_url = get_edit_post_link($selected, 'raw');
+            echo '<p class="wpu-page-links">';
+            if ($view_url) {
+                printf('<a href="%s" target="_blank" rel="noopener noreferrer">%s</a>', esc_url($view_url), esc_html__('View', 'aisle-album'));
+            }
+            if ($view_url && $edit_url) {
+                echo ' &middot; ';
+            }
+            if ($edit_url) {
+                printf('<a href="%s">%s</a>', esc_url($edit_url), esc_html__('Edit', 'aisle-album'));
+            }
+            echo '</p>';
+        }
+        echo '<p class="description">' . esc_html($description) . '</p>';
+    }
+
+    /**
+     * Render the "Show setup checklist" reset toggle.
+     */
+    public function render_setup_checklist_field() {
+        $options = get_option('aisle_album_settings', array());
+        $shown   = empty($options['setup_dismissed']);
+        ?>
+        <input type="hidden" name="aisle_album_settings[show_setup_checklist]" value="0">
+        <label>
+            <input type="checkbox" name="aisle_album_settings[show_setup_checklist]" value="1" <?php checked($shown); ?>>
+            <?php esc_html_e('Show the guided setup checklist on the Wedding Media screen', 'aisle-album'); ?>
+        </label>
+        <p class="description"><?php esc_html_e('Turn this back on if you dismissed the setup checklist and want to view it again.', 'aisle-album'); ?></p>
         <?php
     }
 }

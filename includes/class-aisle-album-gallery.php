@@ -81,7 +81,7 @@ class Aisle_Album_Gallery {
         $this->enqueue_styles();
 
         if (!$items) {
-            return '<p class="no-items wedding-gallery-empty">' . esc_html__('No approved items yet.', 'aisle-album') . '</p>';
+            return $this->render_empty_state();
         }
 
         wp_enqueue_script('aisle-album-gallery-view');
@@ -134,6 +134,35 @@ class Aisle_Album_Gallery {
         </div>
         <?php
         return ob_get_clean();
+    }
+
+    /**
+     * Render the empty gallery state, linking to the upload page when one is published.
+     *
+     * @return string
+     */
+    private function render_empty_state() {
+        $settings       = get_option('aisle_album_settings', array());
+        $upload_page_id = is_array($settings) && isset($settings['upload_page_id']) ? absint($settings['upload_page_id']) : 0;
+        $upload_url     = '';
+
+        if ($upload_page_id && get_post_type($upload_page_id) === 'page' && get_post_status($upload_page_id) === 'publish') {
+            $permalink = get_permalink($upload_page_id);
+            if ($permalink) {
+                $upload_url = $permalink;
+            }
+        }
+
+        if (!$upload_url) {
+            return '<p class="no-items wedding-gallery-empty">' . esc_html__('No approved items yet.', 'aisle-album') . '</p>';
+        }
+
+        return sprintf(
+            '<div class="no-items wedding-gallery-empty"><p class="wedding-gallery-empty-message">%s</p><p class="wedding-gallery-empty-action"><a class="wedding-gallery-upload-cta" href="%s">%s</a></p></div>',
+            esc_html__('No approved items yet. Be the first to share a wedding photo or video!', 'aisle-album'),
+            esc_url($upload_url),
+            esc_html__('Upload Photos & Videos', 'aisle-album')
+        );
     }
 
     private function render_photo($item, $attributes) {

@@ -27,14 +27,21 @@ class Aisle_Album_Activator {
     const TAKEN_OVER = 'aisle_album_taken_over';
 
     /**
+     * Short-lived flag used to redirect an admin to Wedding Media once after activation.
+     */
+    const ACTIVATION_REDIRECT = 'aisle_album_activation_redirect';
+
+    /**
      * The old plugin's main file, in the plugins directory.
      */
     const OLD_PLUGIN = 'wedding-photo-uploader/wedding-photo-uploader.php';
 
     /**
      * Runs on activation.
+     *
+     * @param bool $network_wide Whether the plugin is being activated network-wide.
      */
-    public static function activate() {
+    public static function activate($network_wide = false) {
         // Back from the old plugin. See pause(), which does not run if both are swapped in
         // one request.
         if (self::has_old_data()) {
@@ -42,6 +49,14 @@ class Aisle_Album_Activator {
         }
         if (!self::is_old_plugin_active()) {
             self::install();
+
+            // Redirect once to Wedding Media for interactive single-site activations only.
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Checking WordPress core bulk-activation flag.
+            $is_bulk = isset($_GET['activate-multi']);
+            $is_cli  = defined('WP_CLI') && WP_CLI;
+            if (!$network_wide && !is_network_admin() && !$is_bulk && !$is_cli && !wp_doing_ajax()) {
+                set_transient(self::ACTIVATION_REDIRECT, 1, 60);
+            }
         }
     }
 

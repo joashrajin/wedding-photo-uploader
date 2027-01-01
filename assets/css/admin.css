@@ -238,21 +238,31 @@
     padding: 16px 10px;
 }
 .wpu-settings-page .form-table input[type="email"],
-.wpu-settings-page .form-table input[type="number"] {
+.wpu-settings-page .form-table input[type="number"],
+.wpu-settings-page .form-table select {
     border: 1px solid #d6d6de;
     border-radius: 8px;
     padding: 8px 12px;
     box-shadow: none;
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
+.wpu-settings-page .form-table select {
+    min-width: 240px;
+    max-width: 100%;
+    padding-right: 28px;
+}
 .wpu-settings-page .form-table input[type="email"] {
     width: 360px;
     max-width: 100%;
 }
-.wpu-settings-page .form-table input:focus {
+.wpu-settings-page .form-table input:focus,
+.wpu-settings-page .form-table select:focus {
     border-color: #2271b1;
     box-shadow: 0 0 0 3px rgba(34, 113, 177, 0.18);
     outline: none;
+}
+.wpu-settings-page .wpu-page-links {
+    margin: 6px 0 0;
 }
 .wpu-settings-page .form-table .description {
     color: #646970;
@@ -262,4 +272,248 @@
     padding-top: 4px;
     margin-top: 8px;
     border-top: 1px solid #f0f0f4;
+}
+
+/* Guided setup checklist card (Wedding Media screen) */
+.wpu-setup-card {
+    max-width: 760px;
+    margin: 0 0 24px;
+    background: #fff;
+    border: 1px solid #c3c4c7;
+    border-radius: 6px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    overflow: hidden;
+}
+
+.wpu-setup-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px 20px;
+    border-bottom: 1px solid #dcdcde;
+}
+
+.wpu-setup-header h2 {
+    margin: 0;
+    font-size: 16px;
+    line-height: 1.4;
+    font-weight: 600;
+    color: #1d2327;
+}
+
+.wpu-setup-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+}
+
+.wpu-setup-progress {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: 4px;
+    background: #d0e4ff;
+    color: #00497a;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.wpu-setup-dismiss-form,
+.wpu-inline-form {
+    display: inline-block;
+    margin: 0;
+}
+
+.wpu-setup-dismiss {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: #50575e;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.wpu-setup-dismiss:hover,
+.wpu-setup-dismiss:focus-visible {
+    color: #1d2327;
+    text-decoration: underline;
+}
+
+.wpu-setup-steps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.wpu-setup-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 16px 20px;
+    border-bottom: 1px solid #e5e5e7;
+}
+
+.wpu-setup-step:last-child {
+    border-bottom: 0;
+}
+
+.wpu-setup-step-row {
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+}
+
+.wpu-step-main {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.wpu-setup-step.is-waiting {
+    background: #f9f9fa;
+}
+
+.wpu-step-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    margin-top: 1px;
+    border-radius: 50%;
+    background: #e8e8e9;
+    color: #50575e;
+    font-size: 12px;
+    font-weight: 600;
+    flex-shrink: 0;
+}
+
+.wpu-setup-step.is-active .wpu-step-badge {
+    background: #2271b1;
+    color: #fff;
+}
+
+.wpu-setup-step.is-complete .wpu-step-badge {
+    background: #e6f4ea;
+    color: #15662c;
+}
+
+.wpu-setup-step.is-complete .wpu-step-badge .dashicons {
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
+    line-height: 16px;
+}
+
+.wpu-setup-step.is-waiting .wpu-step-badge {
+    color: #787c82;
+}
+
+.wpu-step-body {
+    flex: 1;
+    min-width: 0;
+}
+
+.wpu-step-title {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.4;
+    font-weight: 600;
+    color: #1d2327;
+}
+
+.wpu-setup-step.is-waiting .wpu-step-title {
+    color: #50575e;
+}
+
+.wpu-step-desc {
+    margin: 4px 0 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #50575e;
+}
+
+.wpu-setup-step.is-waiting .wpu-step-desc {
+    color: #787c82;
+}
+
+.wpu-step-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+    margin-top: 12px;
+}
+
+.wpu-step-link {
+    color: #2271b1;
+    text-decoration: none;
+    font-size: 13px;
+}
+
+.wpu-step-link:hover,
+.wpu-step-link:focus-visible {
+    color: #135e96;
+    text-decoration: underline;
+}
+
+.wpu-step-cta {
+    flex-shrink: 0;
+}
+
+.wpu-linked-pages {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+}
+
+.wpu-linked-pages li {
+    margin: 4px 0;
+    font-size: 13px;
+    color: #1d2327;
+}
+
+.wpu-page-actions {
+    margin-left: 8px;
+}
+
+.wpu-page-actions a {
+    color: #2271b1;
+    text-decoration: none;
+}
+
+.wpu-page-actions a:hover,
+.wpu-page-actions a:focus-visible {
+    color: #135e96;
+    text-decoration: underline;
+}
+
+.wpu-share-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.wpu-share-url {
+    flex: 1 1 260px;
+    min-width: 0;
+    padding: 5px 10px;
+    border: 1px solid #c3c4c7;
+    border-radius: 4px;
+    background: #f6f7f7;
+    color: #1d2327;
+    font-size: 13px;
+}
+
+@media (max-width: 600px) {
+    .wpu-setup-header,
+    .wpu-setup-step-row {
+        flex-direction: column;
+        align-items: flex-start;
+    }
 }
