@@ -4,11 +4,16 @@
   "name": "wedding-photo-uploader/photo-form",
   "version": "1.5.0",
   "title": "Wedding Media Uploader",
-  "category": "widgets",
-  "icon": "format-gallery",
+  "category": "media",
+  "icon": "cloud-upload",
   "keywords": [
     "aisle album",
-    "guest photos"
+    "guest photos",
+    "wedding",
+    "upload",
+    "photo",
+    "video",
+    "form"
   ],
   "description": "Upload form for wedding photos and videos requiring approval",
   "supports": {

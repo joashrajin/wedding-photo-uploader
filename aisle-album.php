@@ -61,6 +61,33 @@ function aisle_album_requirements_notice() {
 add_action('admin_notices', 'aisle_album_requirements_notice');
 
 /**
+ * Prepend quick links to Wedding Media and Settings on the Plugins screen.
+ *
+ * @param array $links Existing plugin action links.
+ * @return array
+ */
+function aisle_album_action_links($links) {
+    if (!current_user_can('manage_options')) {
+        return $links;
+    }
+
+    $action_links = array(
+        'moderation' => sprintf(
+            '<a href="%s">%s</a>',
+            esc_url(admin_url('admin.php?page=' . Aisle_Album_Admin::PAGE)),
+            esc_html__('Wedding Media', 'aisle-album')
+        ),
+        'settings' => sprintf(
+            '<a href="%s">%s</a>',
+            esc_url(admin_url('admin.php?page=' . Aisle_Album_Admin::SETTINGS_PAGE)),
+            esc_html__('Settings', 'aisle-album')
+        ),
+    );
+
+    return array_merge($action_links, $links);
+}
+
+/**
  * Start once all plugins are loaded, so that an active copy of Wedding Photo Uploader,
  * this plugin's former name, can be seen. Both provide the same blocks, so only one may run.
  */
@@ -72,6 +99,7 @@ function aisle_album_start() {
 
     // Plugin updates do not fire the activation hook, so check for upgrades on load.
     add_action('init', array('Aisle_Album_Activator', 'maybe_upgrade'), 5);
+    add_filter('plugin_action_links_' . plugin_basename(__FILE__), 'aisle_album_action_links');
 
     new Aisle_Album_Admin();
     new Aisle_Album_Form();

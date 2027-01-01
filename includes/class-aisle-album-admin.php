@@ -60,14 +60,44 @@ class Aisle_Album_Admin {
     }
 
     /**
+     * Count pending uploads for the admin sidebar badge.
+     *
+     * @return int
+     */
+    private function get_pending_count() {
+        if (!current_user_can('manage_options')) {
+            return 0;
+        }
+
+        global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table; moderators need current pending count.
+        return (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}aisle_album_uploads WHERE status = 'pending'");
+    }
+
+    /**
      * Add menu items for the admin area.
      *
      * @since    1.0.0
      */
     public function add_admin_menu() {
+        $pending_count = $this->get_pending_count();
+        $menu_title    = esc_html__('Wedding Media', 'aisle-album');
+        if ($pending_count > 0) {
+            $menu_title .= sprintf(
+                ' <span class="awaiting-mod count-%1$d"><span class="pending-count" aria-hidden="true">%2$s</span><span class="screen-reader-text">%3$s</span></span>',
+                $pending_count,
+                esc_html(number_format_i18n($pending_count)),
+                esc_html(sprintf(
+                    /* translators: %s: number of pending uploads */
+                    _n('%s pending upload', '%s pending uploads', $pending_count, 'aisle-album'),
+                    number_format_i18n($pending_count)
+                ))
+            );
+        }
+
         $this->screens[] = add_menu_page(
             __('Wedding Media', 'aisle-album'),
-            __('Wedding Media', 'aisle-album'),
+            $menu_title,
             'manage_options',
             self::PAGE,
             array($this, 'render_admin_page'),
