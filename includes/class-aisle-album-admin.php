@@ -21,6 +21,20 @@ class Aisle_Album_Admin {
      */
     private $screens = array();
 
+    /**
+     * Per-request cache of whether any unapproved uploads exist, keyed by table prefix.
+     *
+     * @var array<string, bool>
+     */
+    private $has_unapproved = array();
+
+    /**
+     * Per-request cache of hidden legacy video cover attachment IDs, keyed by table prefix.
+     *
+     * @var array<string, int[]>
+     */
+    private $hidden_video_covers = array();
+
     public function __construct() {
         add_action('admin_menu', array($this, 'add_admin_menu'));
         add_action('admin_init', array($this, 'register_settings'));
@@ -36,6 +50,7 @@ class Aisle_Album_Admin {
         add_action('wp_ajax_aisle_album_preview', array($this, 'send_preview'));
         add_filter('ajax_query_attachments_args', array($this, 'leave_out_unapproved'));
         add_action('pre_get_posts', array($this, 'leave_out_unapproved_in_list'));
+        add_filter('posts_where', array($this, 'exclude_unapproved_where'), 10, 2);
     }
 
     /**
@@ -201,6 +216,7 @@ class Aisle_Album_Admin {
                 return 'failed';
             }
             $wpdb->delete($table, array('id' => $id), array('%d'));
+            $this->reset_unapproved_cache();
             return 'count';
         }
 
@@ -217,6 +233,7 @@ class Aisle_Album_Admin {
         if ($updated === false) {
             return 'failed';
         }
+        $this->reset_unapproved_cache();
         return $moved ? 'count' : 'exposed';
     }
 
@@ -227,6 +244,7 @@ class Aisle_Album_Admin {
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table.
         $wpdb->delete($wpdb->prefix . 'aisle_album_uploads', array('image_id' => $attachment_id), array('%d'));
+        $this->reset_unapproved_cache();
     }
 
     /**
@@ -405,14 +423,7 @@ class Aisle_Album_Admin {
      * Keep unapproved uploads out of the Media Library and the media picker.
      */
     public function leave_out_unapproved($query) {
-        $approved = array(
-            'key'     => Aisle_Album_Media::UNAPPROVED,
-            'compare' => 'NOT EXISTS',
-        );
-        // Nested, because another plugin's conditions may be joined with OR.
-        $query['meta_query'] = empty($query['meta_query']) // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Admin only, and few posts have this key.
-            ? array($approved)
-            : array('relation' => 'AND', $query['meta_query'], $approved);
+        $query['aisle_album_exclude_unapproved'] = true;
         return $query;
     }
 
@@ -422,9 +433,82 @@ class Aisle_Album_Admin {
     public function leave_out_unapproved_in_list($query) {
         global $pagenow;
         if ($pagenow === 'upload.php' && is_admin() && $query->is_main_query()) {
-            $args = $this->leave_out_unapproved(array('meta_query' => $query->get('meta_query'))); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- As above.
-            $query->set('meta_query', $args['meta_query']);
+            $query->set('aisle_album_exclude_unapproved', true);
         }
+    }
+
+    /**
+     * Filter out unapproved uploads using the indexed uploads table instead of a postmeta join.
+     *
+     * @param string   $where The WHERE clause of the query.
+     * @param WP_Query $query The WP_Query instance.
+     * @return string
+     */
+    public function exclude_unapproved_where($where, $query) {
+        global $wpdb;
+
+        if (!$query->get('aisle_album_exclude_unapproved') || !$this->has_unapproved_uploads()) {
+            return $where;
+        }
+
+        $where .= " AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}aisle_album_uploads AS aisle_album WHERE aisle_album.image_id = {$wpdb->posts}.ID AND aisle_album.status <> 'approved')";
+
+        $cover_ids = $this->get_hidden_video_cover_ids();
+        if ($cover_ids) {
+            $where .= " AND {$wpdb->posts}.ID NOT IN (" . implode(',', $cover_ids) . ')';
+        }
+
+        return $where;
+    }
+
+    /**
+     * Whether any unapproved uploads exist on the current site. Memoized per request.
+     *
+     * @return bool
+     */
+    private function has_unapproved_uploads() {
+        global $wpdb;
+
+        if (!array_key_exists($wpdb->prefix, $this->has_unapproved)) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table; uses KEY status.
+            $this->has_unapproved[$wpdb->prefix] = (bool) $wpdb->get_var("SELECT 1 FROM {$wpdb->prefix}aisle_album_uploads WHERE status <> 'approved' LIMIT 1");
+        }
+
+        return $this->has_unapproved[$wpdb->prefix];
+    }
+
+    /**
+     * Attachment IDs of pre-1.4.0 video covers that were hidden alongside unapproved videos.
+     *
+     * @return int[]
+     */
+    private function get_hidden_video_cover_ids() {
+        global $wpdb;
+
+        if (!array_key_exists($wpdb->prefix, $this->hidden_video_covers)) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Indexed lookup for legacy video covers of unapproved uploads.
+            $ids = $wpdb->get_col($wpdb->prepare(
+                "SELECT DISTINCT hidden.post_id
+                FROM {$wpdb->prefix}aisle_album_uploads AS uploads
+                INNER JOIN {$wpdb->postmeta} AS thumb
+                    ON thumb.post_id = uploads.image_id AND thumb.meta_key = '_thumbnail_id'
+                INNER JOIN {$wpdb->postmeta} AS hidden
+                    ON hidden.post_id = CAST(thumb.meta_value AS UNSIGNED) AND hidden.meta_key = %s
+                WHERE uploads.status <> 'approved' AND uploads.file_type = 'video'",
+                Aisle_Album_Media::UNAPPROVED
+            ));
+            $this->hidden_video_covers[$wpdb->prefix] = array_values(array_unique(array_filter(array_map('absint', (array) $ids))));
+        }
+
+        return $this->hidden_video_covers[$wpdb->prefix];
+    }
+
+    /**
+     * Clear per-request unapproved lookup caches for the current site.
+     */
+    private function reset_unapproved_cache() {
+        global $wpdb;
+        unset($this->has_unapproved[$wpdb->prefix], $this->hidden_video_covers[$wpdb->prefix]);
     }
 
     /**
