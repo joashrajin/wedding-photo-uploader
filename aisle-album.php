@@ -37,6 +37,7 @@ define('AISLE_ALBUM_DIR', plugin_dir_path(__FILE__));
 define('AISLE_ALBUM_URL', plugin_dir_url(__FILE__));
 
 require_once AISLE_ALBUM_DIR . 'includes/class-aisle-album-metadata.php';
+require_once AISLE_ALBUM_DIR . 'includes/class-aisle-album-video.php';
 require_once AISLE_ALBUM_DIR . 'includes/class-aisle-album-media.php';
 require_once AISLE_ALBUM_DIR . 'includes/class-aisle-album-activator.php';
 require_once AISLE_ALBUM_DIR . 'includes/class-aisle-album-admin.php';

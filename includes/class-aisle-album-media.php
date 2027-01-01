@@ -394,6 +394,7 @@ class Aisle_Album_Media {
         if (!wp_delete_attachment($id, true) && get_post($id)) {
             return false;
         }
+        Aisle_Album_Video::delete_captions($id);
         // It leaves extra formats to the plugin that made them, which may be gone.
         foreach ($paths as $path) {
             if (file_exists($path)) {
