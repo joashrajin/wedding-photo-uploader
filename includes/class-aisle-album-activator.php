@@ -234,7 +234,8 @@ class Aisle_Album_Activator {
             PRIMARY KEY  (id),
             KEY image_id (image_id),
             KEY status (status),
-            KEY file_type (file_type)
+            KEY file_type (file_type),
+            KEY uploader_name (uploader_name)
         ) $charset_collate;");
     }
 
