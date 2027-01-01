@@ -5,13 +5,45 @@ jQuery(document).ready(function($) {
     const fileInput = $('#photo_upload');
     const dragDropArea = $('.drag-drop-area');
     const dragDropMessage = $('.drag-drop-message');
-    const limits = window.aisleAlbum;
+    const config = window.aisleAlbum || {};
+    const i18n = config.i18n || {};
+    const allowedExtensions = Array.isArray(config.allowedExtensions)
+        ? config.allowedExtensions.map(ext => String(ext).toLowerCase())
+        : [];
+    const videoExtensions = Array.isArray(config.videoExtensions)
+        ? config.videoExtensions.map(ext => String(ext).toLowerCase())
+        : [];
+    const maxFiles = Number(config.maxFiles) || 0;
     const buttonText = submitButton.text();
 
     // Escape a string for safe insertion into HTML (prevents DOM-based XSS from
     // attacker-controlled values such as File.name).
     function escapeHtml(str) {
         return $('<div>').text(str == null ? '' : String(str)).html();
+    }
+
+    // Format a localized template containing %s, %d, %1$s, %2$d placeholders in a single pass.
+    function formatString(template, ...args) {
+        let seqIndex = 0;
+        return String(template || '').replace(/%(?:(\d+)\$)?([sd])/g, function(match, pos) {
+            const idx = pos ? parseInt(pos, 10) - 1 : seqIndex++;
+            return idx >= 0 && idx < args.length ? String(args[idx]) : match;
+        });
+    }
+
+    function getFileExtension(filename) {
+        const name = String(filename || '');
+        const lastDot = name.lastIndexOf('.');
+        if (lastDot <= 0 || lastDot === name.length - 1) {
+            return '';
+        }
+        return name.slice(lastDot + 1).toLowerCase();
+    }
+
+    function isVideoFile(file) {
+        const ext = getFileExtension(file.name);
+        return (typeof file.type === 'string' && file.type.startsWith('video/'))
+            || (ext !== '' && videoExtensions.includes(ext));
     }
 
     // Handle drag and drop
@@ -63,7 +95,7 @@ jQuery(document).ready(function($) {
             dragDropArea.append(`
                 <div class="selected-files">
                     ${fileList}
-                    <button type="button" class="clear-files">Clear Selection</button>
+                    <button type="button" class="clear-files">${escapeHtml(i18n.clearSelection)}</button>
                 </div>
             `);
         } else {
@@ -79,21 +111,62 @@ jQuery(document).ready(function($) {
     }
 
     function formatFileSize(bytes) {
-        if (bytes === 0) return '0 Bytes';
+        const units = Array.isArray(i18n.sizeUnits) && i18n.sizeUnits.length ? i18n.sizeUnits : ['', '', '', ''];
+        if (bytes === 0) return '0 ' + units[0];
         const k = 1024;
-        const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-        const i = Math.floor(Math.log(bytes) / Math.log(k));
-        return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), units.length - 1);
+        return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + units[i];
+    }
+
+    // Explain why a file is not accepted by extension, or return '' if it is allowed.
+    function getTypeProblem(file) {
+        if (allowedExtensions.length === 0) {
+            return '';
+        }
+        const ext = getFileExtension(file.name);
+        if (!ext || !allowedExtensions.includes(ext)) {
+            return formatString(i18n.invalidFileType, allowedExtensions.join(', '));
+        }
+        return '';
     }
 
     // Explain why a file is too large, or return '' if it is not. Checking here
     // saves guests from sending a large file only to have it refused.
     function getSizeProblem(file) {
-        const isVideo = file.type.startsWith('video/') || /\.(mp4|mov|avi|mkv|webm)$/i.test(file.name);
-        const max = isVideo ? limits.maxVideoBytes : limits.maxPhotoBytes;
+        const isVideo = isVideoFile(file);
+        const max = isVideo ? config.maxVideoBytes : config.maxPhotoBytes;
         return file.size > max
-            ? `This file is too large. The limit for ${isVideo ? 'videos' : 'photos'} is ${formatFileSize(max)}.`
+            ? formatString(isVideo ? i18n.videoTooLarge : i18n.photoTooLarge, formatFileSize(max))
             : '';
+    }
+
+    // Validate file count, extensions, and sizes before starting network uploads.
+    function validateSelection(files) {
+        const errors = [];
+
+        if (maxFiles > 0 && files.length > maxFiles) {
+            errors.push(formatString(
+                maxFiles === 1 ? i18n.tooManyFilesSingular : i18n.tooManyFilesPlural,
+                files.length,
+                maxFiles
+            ));
+        }
+
+        for (let i = 0; i < files.length; i++) {
+            const file = files[i];
+            const typeProblem = getTypeProblem(file);
+            if (typeProblem) {
+                errors.push(formatString(i18n.fileError, file.name, typeProblem));
+                continue;
+            }
+
+            const sizeProblem = getSizeProblem(file);
+            if (sizeProblem) {
+                errors.push(formatString(i18n.fileError, file.name, sizeProblem));
+            }
+        }
+
+        return errors;
     }
 
     // Create progress bar HTML
@@ -105,7 +178,7 @@ jQuery(document).ready(function($) {
                 </div>
                 <div class="wpu-progress-text">
                     <span class="wpu-progress-percent">0%</span>
-                    <span class="wpu-progress-status">Preparing upload...</span>
+                    <span class="wpu-progress-status">${escapeHtml(i18n.preparingUpload)}</span>
                 </div>
                 <div class="wpu-progress-details">
                     <span class="wpu-current-file"></span>
@@ -147,8 +220,8 @@ jQuery(document).ready(function($) {
                     
                     updateProgress(
                         overallPercent,
-                        `Uploading file ${fileIndex} of ${totalFiles}`,
-                        `Current: ${file.name}`
+                        formatString(i18n.uploadingFile, fileIndex, totalFiles),
+                        formatString(i18n.currentFile, file.name)
                     );
                 }
             });
@@ -162,31 +235,31 @@ jQuery(document).ready(function($) {
                             resolve(response.data);
                         } else {
                             const data = response.data || {};
-                            const problem = new Error(data.message || 'Upload failed');
+                            const problem = new Error(data.message || i18n.uploadFailed);
                             problem.stop = Boolean(data.stop);
                             reject(problem);
                         }
                     } catch (error) {
-                        reject(new Error('The server sent an unexpected response. Please try again.'));
+                        reject(new Error(i18n.unexpectedResponse));
                     }
                 } else {
                     reject(new Error(xhr.status === 413
-                        ? 'This file is larger than the server accepts.'
-                        : `The server could not accept this file (error ${xhr.status}).`));
+                        ? i18n.fileTooLargeServer
+                        : formatString(i18n.serverError, xhr.status)));
                 }
             });
 
             // Handle errors
             xhr.addEventListener('error', function() {
-                reject(new Error('The connection was lost. Please check your internet connection and try again.'));
+                reject(new Error(i18n.connectionLost));
             });
 
             xhr.addEventListener('abort', function() {
-                reject(new Error('Upload was cancelled'));
+                reject(new Error(i18n.uploadCancelled));
             });
 
             // Send the request
-            xhr.open('POST', limits.ajaxUrl, true);
+            xhr.open('POST', config.ajaxUrl, true);
             xhr.send(formData);
         });
     }
@@ -200,23 +273,36 @@ jQuery(document).ready(function($) {
         // Copy the list: clearing the input below would empty the original.
         const files = Array.from(fileInput[0].files);
         
-        // Validate
+        // Validate required fields
         if (files.length === 0) {
-            showMessage('Please select at least one file to upload.', 'error');
+            showMessage(`<p>${escapeHtml(i18n.selectFile)}</p>`, 'error');
             return;
         }
 
         if (!uploaderName || uploaderName.trim() === '') {
-            showMessage('Please enter your name.', 'error');
+            showMessage(`<p>${escapeHtml(i18n.enterName)}</p>`, 'error');
+            return;
+        }
+
+        // Pre-validate count, extensions, and sizes before sending any network requests
+        const validationErrors = validateSelection(files);
+        if (validationErrors.length > 0) {
+            const errorHtml = `<p>${escapeHtml(i18n.someFilesCannotUpload)}</p>`
+                + `<ul>${validationErrors.map(err => `<li>${escapeHtml(err)}</li>`).join('')}</ul>`;
+            showMessage(errorHtml, 'error');
             return;
         }
 
         // Disable form during upload
-        submitButton.prop('disabled', true).text('Uploading...');
+        submitButton.prop('disabled', true).text(i18n.uploading);
         
         // Show progress bar
         showMessage(createProgressBar(), 'info');
-        updateProgress(0, 'Starting upload...', `Preparing ${files.length} file${files.length > 1 ? 's' : ''}`);
+        updateProgress(
+            0,
+            i18n.startingUpload,
+            formatString(files.length === 1 ? i18n.preparingFilesSingular : i18n.preparingFilesPlural, files.length)
+        );
 
         const failures = [];
         let successCount = 0;
@@ -229,15 +315,9 @@ jQuery(document).ready(function($) {
 
                 updateProgress(
                     (i / files.length) * 100,
-                    `Uploading file ${fileIndex} of ${files.length}`,
-                    `Preparing: ${file.name}`
+                    formatString(i18n.uploadingFile, fileIndex, files.length),
+                    formatString(i18n.preparingFile, file.name)
                 );
-
-                const sizeProblem = getSizeProblem(file);
-                if (sizeProblem) {
-                    failures.push(`${file.name}: ${sizeProblem}`);
-                    continue;
-                }
 
                 try {
                     await uploadFile(file, uploaderName, fileIndex, files.length);
@@ -246,26 +326,36 @@ jQuery(document).ready(function($) {
                     if (error.stop) {
                         // Not about this file: the others would fail in the same way.
                         const left = files.length - i;
-                        failures.push(error.message + (files.length > 1 ? ` (${left} file${left > 1 ? 's' : ''} not sent)` : ''));
+                        failures.push(files.length > 1
+                            ? formatString(left === 1 ? i18n.filesNotSentSingular : i18n.filesNotSentPlural, error.message, left)
+                            : error.message);
                         break;
                     }
                     // Server messages already start with the file name.
-                    failures.push(error.message.includes(': ') ? error.message : `${file.name}: ${error.message}`);
+                    failures.push(error.message.includes(': ') ? error.message : formatString(i18n.fileError, file.name, error.message));
                 }
             }
 
-            updateProgress(100, 'Upload complete!', `Processed ${files.length} file${files.length > 1 ? 's' : ''}`);
+            updateProgress(
+                100,
+                i18n.uploadComplete,
+                formatString(files.length === 1 ? i18n.processedFilesSingular : i18n.processedFilesPlural, files.length)
+            );
 
             // Show final results after a brief pause
             await new Promise(resolve => setTimeout(resolve, 600));
 
             let message = '';
             if (successCount > 0) {
-                message += `<p>Successfully uploaded ${successCount} file${successCount > 1 ? 's' : ''}. Thank you! They will appear in the gallery once approved.</p>`;
+                const successText = formatString(
+                    successCount === 1 ? i18n.uploadSuccessSingular : i18n.uploadSuccessPlural,
+                    successCount
+                );
+                message += `<p>${escapeHtml(successText)}</p>`;
             }
             if (failures.length > 0) {
                 // escapeHtml: file names are user-controlled.
-                message += '<p>Some files could not be uploaded:</p>'
+                message += `<p>${escapeHtml(i18n.someFilesFailed)}</p>`
                     + `<ul>${failures.map(failure => `<li>${escapeHtml(failure)}</li>`).join('')}</ul>`;
             }
             showMessage(message, failures.length === 0 ? 'success' : (successCount > 0 ? 'info' : 'error'));
@@ -276,7 +366,7 @@ jQuery(document).ready(function($) {
             }
 
         } catch (error) {
-            showMessage('Upload process failed. Please try again.', 'error');
+            showMessage(`<p>${escapeHtml(i18n.uploadProcessFailed)}</p>`, 'error');
         } finally {
             // Re-enable button
             submitButton.prop('disabled', false).text(buttonText);

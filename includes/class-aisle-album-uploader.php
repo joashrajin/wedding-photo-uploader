@@ -80,13 +80,19 @@ class Aisle_Album_Form {
         $extensions = $this->get_allowed_extensions($settings);
         $max_photo  = $this->get_max_file_size($settings, 'photo');
         $max_video  = $this->get_max_file_size($settings, 'video');
+        $max_files  = $this->get_max_files($settings);
+        $copy       = $this->get_form_copy($extensions, $max_photo, $max_video, $max_files);
 
         wp_enqueue_style('aisle-album');
         wp_enqueue_script('aisle-album-form');
         wp_localize_script('aisle-album-form', 'aisleAlbum', array(
-            'ajaxUrl'       => admin_url('admin-ajax.php'),
-            'maxPhotoBytes' => $max_photo,
-            'maxVideoBytes' => $max_video,
+            'ajaxUrl'           => admin_url('admin-ajax.php'),
+            'maxPhotoBytes'     => $max_photo,
+            'maxVideoBytes'     => $max_video,
+            'maxFiles'          => $max_files,
+            'allowedExtensions' => $extensions,
+            'videoExtensions'   => $this->get_video_extensions(),
+            'i18n'              => $this->get_script_i18n(),
         ));
 
         $styles = array();
@@ -121,9 +127,9 @@ class Aisle_Album_Form {
             $wrapper['style'] = implode('; ', $styles) . ';';
         }
 
-        $title       = $attributes['title'] ?? __('Share Your Wedding Media', 'aisle-album');
-        $description = $attributes['description'] ?? __('Please upload your wedding photos and videos here. They will be reviewed before being added to the gallery.', 'aisle-album');
-        $button      = !empty($attributes['submitButtonText']) ? $attributes['submitButtonText'] : __('Upload Media', 'aisle-album');
+        $title       = $attributes['title'] ?? $copy['title'];
+        $description = $attributes['description'] ?? $copy['description'];
+        $button      = !empty($attributes['submitButtonText']) ? $attributes['submitButtonText'] : $copy['button'];
 
         ob_start();
         ?>
@@ -148,21 +154,12 @@ class Aisle_Album_Form {
                 <?php endif; ?>
 
                 <div class="form-group">
-                    <label for="photo_upload"><?php esc_html_e('Select Photos & Videos *', 'aisle-album'); ?></label>
+                    <label for="photo_upload"><?php echo esc_html($copy['select_label']); ?></label>
                     <div class="drag-drop-area">
                         <div class="drag-drop-message">
                             <i class="dashicons dashicons-upload" aria-hidden="true"></i>
-                            <p><?php esc_html_e('Drag & drop photos and videos here or click to select', 'aisle-album'); ?></p>
-                            <p class="small"><?php
-                                echo esc_html(sprintf(
-                                    /* translators: 1: list of file extensions, 2: photo size limit such as "20 MB", 3: video size limit, 4: number of files */
-                                    __('Accepted formats: %1$s (Photos: max %2$s, Videos: max %3$s, %4$d files max)', 'aisle-album'),
-                                    implode(', ', $extensions),
-                                    size_format($max_photo),
-                                    size_format($max_video),
-                                    $this->get_max_files($settings)
-                                ));
-                            ?></p>
+                            <p><?php echo esc_html($copy['drop_prompt']); ?></p>
+                            <p class="small"><?php echo esc_html($copy['helper']); ?></p>
                         </div>
                         <input type="file" id="photo_upload" name="photo_upload[]" multiple
                                accept="<?php echo esc_attr($this->get_accept_attribute($extensions)); ?>" required>
@@ -185,6 +182,176 @@ class Aisle_Album_Form {
         </div>
         <?php
         return ob_get_clean();
+    }
+
+    /**
+     * Build mode-specific labels, drop-zone copy, and helper text based on active extensions.
+     *
+     * @param string[] $extensions Allowed file extensions.
+     * @param int      $max_photo  Maximum photo size in bytes.
+     * @param int      $max_video  Maximum video size in bytes.
+     * @param int      $max_files  Cumulative file limit per uploader name.
+     * @return array<string, string>
+     */
+    private function get_form_copy($extensions, $max_photo, $max_video, $max_files) {
+        $has_photos = false;
+        $has_videos = false;
+        foreach ($extensions as $ext) {
+            if (strpos(self::MIME_TYPES[$ext], 'video/') === 0) {
+                $has_videos = true;
+            } else {
+                $has_photos = true;
+            }
+        }
+
+        $formats = implode(', ', $extensions);
+
+        if ($has_photos && !$has_videos) {
+            return array(
+                'title'        => __('Share Your Wedding Photos', 'aisle-album'),
+                'description'  => __('Please upload your wedding photos here. They will be reviewed before being added to the gallery.', 'aisle-album'),
+                'button'       => __('Upload Photos', 'aisle-album'),
+                'select_label' => __('Select Photos *', 'aisle-album'),
+                'drop_prompt'  => __('Drag & drop photos here or click to select', 'aisle-album'),
+                'helper'       => sprintf(
+                    /* translators: 1: list of file extensions, 2: photo size limit such as "20 MB", 3: total number of files per name */
+                    _n(
+                        'Accepted formats: %1$s (Max %2$s per photo, up to %3$d file total per name)',
+                        'Accepted formats: %1$s (Max %2$s per photo, up to %3$d files total per name)',
+                        $max_files,
+                        'aisle-album'
+                    ),
+                    $formats,
+                    size_format($max_photo),
+                    $max_files
+                ),
+            );
+        }
+
+        if (!$has_photos && $has_videos) {
+            return array(
+                'title'        => __('Share Your Wedding Videos', 'aisle-album'),
+                'description'  => __('Please upload your wedding videos here. They will be reviewed before being added to the gallery.', 'aisle-album'),
+                'button'       => __('Upload Videos', 'aisle-album'),
+                'select_label' => __('Select Videos *', 'aisle-album'),
+                'drop_prompt'  => __('Drag & drop videos here or click to select', 'aisle-album'),
+                'helper'       => sprintf(
+                    /* translators: 1: list of file extensions, 2: video size limit such as "500 MB", 3: total number of files per name */
+                    _n(
+                        'Accepted formats: %1$s (Max %2$s per video, up to %3$d file total per name)',
+                        'Accepted formats: %1$s (Max %2$s per video, up to %3$d files total per name)',
+                        $max_files,
+                        'aisle-album'
+                    ),
+                    $formats,
+                    size_format($max_video),
+                    $max_files
+                ),
+            );
+        }
+
+        return array(
+            'title'        => __('Share Your Wedding Media', 'aisle-album'),
+            'description'  => __('Please upload your wedding photos and videos here. They will be reviewed before being added to the gallery.', 'aisle-album'),
+            'button'       => __('Upload Media', 'aisle-album'),
+            'select_label' => __('Select Photos & Videos *', 'aisle-album'),
+            'drop_prompt'  => __('Drag & drop photos and videos here or click to select', 'aisle-album'),
+            'helper'       => sprintf(
+                /* translators: 1: list of file extensions, 2: photo size limit such as "20 MB", 3: video size limit such as "500 MB", 4: total number of files per name */
+                _n(
+                    'Accepted formats: %1$s (Photos: max %2$s, Videos: max %3$s, up to %4$d file total per name)',
+                    'Accepted formats: %1$s (Photos: max %2$s, Videos: max %3$s, up to %4$d files total per name)',
+                    $max_files,
+                    'aisle-album'
+                ),
+                $formats,
+                size_format($max_photo),
+                size_format($max_video),
+                $max_files
+            ),
+        );
+    }
+
+    /**
+     * Video file extensions supported by the plugin.
+     *
+     * @return string[]
+     */
+    private function get_video_extensions() {
+        $videos = array();
+        foreach (self::MIME_TYPES as $ext => $mime) {
+            if (strpos($mime, 'video/') === 0) {
+                $videos[] = $ext;
+            }
+        }
+        return $videos;
+    }
+
+    /**
+     * Translated guest-facing strings passed to the front-end upload script.
+     *
+     * @return array<string, mixed>
+     */
+    private function get_script_i18n() {
+        return array(
+            'clearSelection'         => __('Clear Selection', 'aisle-album'),
+            'sizeUnits'              => array(
+                __('Bytes', 'aisle-album'),
+                __('KB', 'aisle-album'),
+                __('MB', 'aisle-album'),
+                __('GB', 'aisle-album'),
+            ),
+            /* translators: %s: maximum photo file size such as "20 MB" */
+            'photoTooLarge'          => __('This file is too large. The limit for photos is %s.', 'aisle-album'),
+            /* translators: %s: maximum video file size such as "500 MB" */
+            'videoTooLarge'          => __('This file is too large. The limit for videos is %s.', 'aisle-album'),
+            /* translators: %s: comma-separated list of allowed file extensions */
+            'invalidFileType'        => __('This file type is not accepted. Accepted formats: %s.', 'aisle-album'),
+            /* translators: 1: number of selected files, 2: maximum total files per name */
+            'tooManyFilesSingular'   => __('You selected %1$d files, which exceeds the limit of %2$d file total per name.', 'aisle-album'),
+            /* translators: 1: number of selected files, 2: maximum total files per name */
+            'tooManyFilesPlural'     => __('You selected %1$d files, which exceeds the limit of %2$d files total per name.', 'aisle-album'),
+            'someFilesCannotUpload'  => __('Some files cannot be uploaded:', 'aisle-album'),
+            /* translators: 1: file name, 2: error reason */
+            'fileError'              => __('%1$s: %2$s', 'aisle-album'),
+            'preparingUpload'        => __('Preparing upload...', 'aisle-album'),
+            /* translators: 1: current file number, 2: total number of files */
+            'uploadingFile'          => __('Uploading file %1$d of %2$d', 'aisle-album'),
+            /* translators: %s: file name */
+            'currentFile'            => __('Current: %s', 'aisle-album'),
+            'uploadFailed'           => __('Upload failed', 'aisle-album'),
+            'unexpectedResponse'     => __('The server sent an unexpected response. Please try again.', 'aisle-album'),
+            'fileTooLargeServer'     => __('This file is larger than the server accepts.', 'aisle-album'),
+            /* translators: %d: HTTP status code */
+            'serverError'            => __('The server could not accept this file (error %d).', 'aisle-album'),
+            'connectionLost'         => __('The connection was lost. Please check your internet connection and try again.', 'aisle-album'),
+            'uploadCancelled'        => __('Upload was cancelled', 'aisle-album'),
+            'selectFile'             => __('Please select at least one file to upload.', 'aisle-album'),
+            'enterName'              => __('Please enter your name.', 'aisle-album'),
+            'uploading'              => __('Uploading...', 'aisle-album'),
+            'startingUpload'         => __('Starting upload...', 'aisle-album'),
+            /* translators: %d: number of files */
+            'preparingFilesSingular' => __('Preparing %d file', 'aisle-album'),
+            /* translators: %d: number of files */
+            'preparingFilesPlural'   => __('Preparing %d files', 'aisle-album'),
+            /* translators: %s: file name */
+            'preparingFile'          => __('Preparing: %s', 'aisle-album'),
+            /* translators: 1: error message, 2: number of remaining files not sent */
+            'filesNotSentSingular'   => __('%1$s (%2$d file not sent)', 'aisle-album'),
+            /* translators: 1: error message, 2: number of remaining files not sent */
+            'filesNotSentPlural'     => __('%1$s (%2$d files not sent)', 'aisle-album'),
+            'uploadComplete'         => __('Upload complete!', 'aisle-album'),
+            /* translators: %d: number of files */
+            'processedFilesSingular' => __('Processed %d file', 'aisle-album'),
+            /* translators: %d: number of files */
+            'processedFilesPlural'   => __('Processed %d files', 'aisle-album'),
+            /* translators: %d: number of uploaded files */
+            'uploadSuccessSingular'  => __('Successfully uploaded %d file. Thank you! It will appear in the gallery once approved.', 'aisle-album'),
+            /* translators: %d: number of uploaded files */
+            'uploadSuccessPlural'    => __('Successfully uploaded %d files. Thank you! They will appear in the gallery once approved.', 'aisle-album'),
+            'someFilesFailed'        => __('Some files could not be uploaded:', 'aisle-album'),
+            'uploadProcessFailed'    => __('Upload process failed. Please try again.', 'aisle-album'),
+        );
     }
 
     /**
