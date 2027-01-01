@@ -5,11 +5,13 @@
 
 .wedding-gallery-container .gallery-filters {
     display: inline-flex;
+    flex-wrap: wrap;
     gap: 4px;
     margin-bottom: 24px;
     padding: 5px;
-    background: #f1f1f3;
+    border: 1px solid rgba(200, 197, 203, 0.6);
     border-radius: 999px;
+    background: #f4f4f3;
 
     .filter-btn {
         margin: 0;
@@ -17,7 +19,7 @@
         border: none;
         border-radius: 999px;
         background: transparent;
-        color: #3a3a40;
+        color: #47464b;
         font-size: 14px;
         font-weight: 500;
         cursor: pointer;
@@ -25,13 +27,18 @@
 
         &:hover {
             background: rgba(0, 0, 0, 0.05);
-            color: #1a1a1f;
+            color: #1a1c1c;
+        }
+
+        &:focus-visible {
+            outline: 2px solid #1b1b1e;
+            outline-offset: 2px;
         }
 
         &.active,
         &.active:hover {
-            background: #fff;
-            color: #1a1a1f;
+            background: #1b1b1e;
+            color: #fff;
             box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
         }
     }
@@ -158,53 +165,249 @@
 
 .wedding-gallery-empty {
     padding: 48px 24px;
-    border: 1px solid #ececf0;
+    border: 1px solid #e4e1e6;
     border-radius: 12px;
-    background: #fafafb;
-    color: #6b6b76;
+    background: #f9f9f8;
+    color: #47464b;
     text-align: center;
-}
-
-.wpu-video-modal {
-    position: fixed;
-    inset: 0;
-    z-index: 999999;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: rgba(0, 0, 0, 0.9);
 
     &[hidden] {
         display: none;
     }
 
-    .wpu-video-modal-content {
-        width: min(90%, 1100px);
+    p {
+        margin: 0;
+        font-size: 16px;
+        line-height: 1.5;
+    }
 
-        video {
-            display: block;
-            width: 100%;
-            max-height: 80vh;
+    .gallery-filter-reset {
+        margin-top: 16px;
+        padding: 8px 20px;
+        border: 1px solid transparent;
+        border-radius: 999px;
+        background: #1b1b1e;
+        color: #fff;
+        font-size: 14px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background 0.15s ease, opacity 0.15s ease;
+
+        &:hover {
+            background: #2f3130;
+        }
+
+        &:focus-visible {
+            outline: 2px solid #1b1b1e;
+            outline-offset: 2px;
+        }
+    }
+}
+
+body.aisle-album-lightbox-open {
+    overflow: hidden;
+}
+
+.aisle-lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 999999;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    box-sizing: border-box;
+    padding: 24px 32px;
+    background: rgba(27, 27, 30, 0.92);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: #fff;
+
+    &[hidden] {
+        display: none;
+    }
+
+    .aisle-lightbox-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 12px;
+        width: 100%;
+        flex-shrink: 0;
+    }
+
+    .aisle-lightbox-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-height: 40px;
+        padding: 0 16px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.1);
+        color: #fff;
+        font-size: 14px;
+        font-weight: 500;
+        line-height: 1;
+        text-decoration: none;
+        cursor: pointer;
+        transition: background 0.2s ease, border-color 0.2s ease;
+
+        &:hover {
+            background: rgba(255, 255, 255, 0.2);
+            color: #fff;
+            text-decoration: none;
+        }
+
+        &:focus-visible {
+            outline: 2px solid #fff;
+            outline-offset: 2px;
         }
     }
 
-    .wpu-video-modal-caption {
-        padding: 16px;
+    .aisle-lightbox-close {
+        width: 40px;
+        height: 40px;
+        padding: 0;
+    }
+
+    .aisle-lightbox-icon {
+        display: block;
+        flex-shrink: 0;
+    }
+
+    .aisle-lightbox-stage {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: 1;
+        min-height: 0;
+        width: 100%;
+        margin: 16px 0;
+    }
+
+    .aisle-lightbox-media {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        max-width: min(calc(100% - 144px), 1024px);
+        max-height: 100%;
+    }
+
+    .aisle-lightbox-image,
+    .aisle-lightbox-video {
+        display: block;
+        max-width: 100%;
+        max-height: calc(100vh - 184px);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 12px;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+
+        &[hidden] {
+            display: none;
+        }
+    }
+
+    .aisle-lightbox-image {
+        width: auto;
+        height: auto;
+        object-fit: contain;
+    }
+
+    .aisle-lightbox-video {
+        width: min(896px, 100%);
+        background: #000;
+    }
+
+    .aisle-lightbox-nav {
+        position: absolute;
+        top: 50%;
+        z-index: 2;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 48px;
+        height: 48px;
+        padding: 0;
+        transform: translateY(-50%);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 50%;
+        background: rgba(27, 27, 30, 0.65);
         color: #fff;
+        cursor: pointer;
+        transition: background 0.2s ease, border-color 0.2s ease;
+
+        &[hidden] {
+            display: none;
+        }
+
+        &:hover {
+            background: rgba(27, 27, 30, 0.88);
+            border-color: rgba(255, 255, 255, 0.3);
+        }
+
+        &:focus-visible {
+            outline: 2px solid #fff;
+            outline-offset: 2px;
+        }
+    }
+
+    .aisle-lightbox-prev {
+        left: 8px;
+    }
+
+    .aisle-lightbox-next {
+        right: 8px;
+    }
+
+    .aisle-lightbox-footer {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        flex-shrink: 0;
+        min-height: 44px;
         text-align: center;
     }
 
-    .wpu-video-modal-close {
-        position: absolute;
-        top: 12px;
-        right: 20px;
-        padding: 4px 12px;
-        border: 0;
-        background: none;
+    .aisle-lightbox-caption {
+        margin: 0;
+        max-width: 720px;
         color: #fff;
-        font-size: 40px;
-        line-height: 1;
-        cursor: pointer;
+        font-size: 16px;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+
+        &[hidden] {
+            display: none;
+        }
+    }
+
+    .aisle-lightbox-counter {
+        color: #c8c5ca;
+        font-size: 12px;
+        font-weight: 500;
+        line-height: 1.4;
+        font-variant-numeric: tabular-nums;
+
+        &[hidden] {
+            display: none;
+        }
+    }
+
+    .aisle-lightbox-sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
     }
 }
 
@@ -218,5 +421,31 @@
     .wedding-gallery:not(.columns-1) {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: min(var(--gutter, 20px), 12px);
+    }
+
+    .aisle-lightbox {
+        padding: 16px;
+
+        .aisle-lightbox-media {
+            max-width: 100%;
+        }
+
+        .aisle-lightbox-image,
+        .aisle-lightbox-video {
+            max-height: calc(100vh - 168px);
+        }
+
+        .aisle-lightbox-nav {
+            width: 40px;
+            height: 40px;
+        }
+
+        .aisle-lightbox-prev {
+            left: 4px;
+        }
+
+        .aisle-lightbox-next {
+            right: 4px;
+        }
     }
 }
