@@ -10,9 +10,10 @@ if (!defined('ABSPATH')) {
 }
 
 class Aisle_Album_Form {
-    const NONCE_ACTION = 'aisle_album_upload';
-    const NONCE_FIELD  = 'aisle_album_nonce';
-    const CODE_FIELD   = 'aisle_album_code';
+    const NONCE_ACTION           = 'aisle_album_upload';
+    const NONCE_FIELD            = 'aisle_album_nonce';
+    const CODE_FIELD             = 'aisle_album_code';
+    const RATE_LIMIT_CACHE_GROUP = 'aisle_album_rate_limit';
 
     /**
      * A field guests cannot see. Only automated spam fills it in.
@@ -37,6 +38,11 @@ class Aisle_Album_Form {
         'mkv'  => 'video/x-matroska',
         'webm' => 'video/webm',
     );
+
+    /**
+     * Whether this request has already attempted to create the rate-limits table on demand.
+     */
+    private static $rate_limits_table_checked = false;
 
     /**
      * The upload being saved: its path, its site, and its attachment ID once it has one.
@@ -596,23 +602,146 @@ class Aisle_Album_Form {
      *
      * @return bool Whether it is still within the limit.
      */
-    private function count_event($event, $limit, $period, $add = true) {
+    private function count_event($event, $limit, $period) {
+        $bucket = $this->get_rate_limit_bucket($event, $period);
+        if (!$bucket) {
+            return true;
+        }
+        return $this->increment_rate_limit($bucket, $limit);
+    }
+
+    /**
+     * Build the time-bucketed rate-limit key for the visitor's connection.
+     *
+     * @return array|null Bucket descriptor, or null when the connecting IP is unavailable.
+     */
+    private function get_rate_limit_bucket($event, $period) {
         // Proxy headers are spoofable, so only the connecting address counts.
         $ip = isset($_SERVER['REMOTE_ADDR']) ? sanitize_text_field(wp_unslash($_SERVER['REMOTE_ADDR'])) : '';
         if (!filter_var($ip, FILTER_VALIDATE_IP)) {
+            return null;
+        }
+
+        // Bucket by time so the count resets cleanly even while requests keep arriving.
+        $now    = time();
+        $window = (int) floor($now / $period);
+
+        return array(
+            'key'        => hash('sha256', $event . '|' . $period . '|' . wp_hash($ip . '|' . $window)),
+            'now'        => $now,
+            'expires_at' => ($window + 1) * $period,
+            'backend'    => 'db',
+        );
+    }
+
+    /**
+     * Atomically reserve one slot in the given rate-limit bucket if it is below $limit.
+     *
+     * Uses persistent object-cache atomic increment when available, with a single-row
+     * database-atomic fallback when no persistent external cache is present.
+     *
+     * @param array $bucket Bucket descriptor from get_rate_limit_bucket() (updated with backend used).
+     * @param int   $limit  Maximum allowed hits in the bucket.
+     * @return bool Whether a slot was reserved within the limit.
+     */
+    private function increment_rate_limit(&$bucket, $limit) {
+        if ($limit <= 0) {
             return true;
         }
 
-        // Bucket by time so the count resets even while requests keep arriving.
-        $key   = 'aisle_album_' . $event . '_' . $period . '_' . wp_hash($ip . '|' . (int) floor(time() / $period));
-        $count = (int) get_transient($key);
-        if ($count >= $limit) {
-            return false;
+        if (wp_using_ext_object_cache()) {
+            $ttl = max(1, $bucket['expires_at'] - $bucket['now']);
+            wp_cache_add($bucket['key'], 0, self::RATE_LIMIT_CACHE_GROUP, $ttl);
+            $count = wp_cache_incr($bucket['key'], 1, self::RATE_LIMIT_CACHE_GROUP);
+            if ($count === false) {
+                wp_cache_add($bucket['key'], 0, self::RATE_LIMIT_CACHE_GROUP, $ttl);
+                $count = wp_cache_incr($bucket['key'], 1, self::RATE_LIMIT_CACHE_GROUP);
+            }
+            if ($count !== false) {
+                $bucket['backend'] = 'cache';
+                if ((int) $count > $limit) {
+                    wp_cache_decr($bucket['key'], 1, self::RATE_LIMIT_CACHE_GROUP);
+                    return false;
+                }
+                return true;
+            }
         }
-        if ($add) {
-            set_transient($key, $count + 1, $period - time() % $period);
+
+        $bucket['backend'] = 'db';
+        return $this->increment_rate_limit_db($bucket, $limit);
+    }
+
+    /**
+     * Atomically reserve one slot in the plugin's rate-limits table.
+     *
+     * @param array $bucket Bucket descriptor.
+     * @param int   $limit  Maximum allowed hits in the bucket.
+     * @param bool  $retry  Whether a missing-table retry is still permitted.
+     * @return bool Whether a slot was reserved within the limit.
+     */
+    private function increment_rate_limit_db($bucket, $limit, $retry = true) {
+        global $wpdb;
+
+        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Atomic rate-limit counter in the plugin's own table.
+        $inserted = $wpdb->query($wpdb->prepare(
+            "INSERT IGNORE INTO {$wpdb->prefix}aisle_album_rate_limits (bucket_key, hits, expires_at) VALUES (%s, 0, %d)",
+            $bucket['key'],
+            $bucket['expires_at']
+        ));
+        if ($inserted === false) {
+            if ($retry && !self::$rate_limits_table_checked) {
+                self::$rate_limits_table_checked = true;
+                Aisle_Album_Activator::create_rate_limits_table();
+                return $this->increment_rate_limit_db($bucket, $limit, false);
+            }
+            return true;
         }
-        return true;
+
+        $updated = $wpdb->query($wpdb->prepare(
+            "UPDATE {$wpdb->prefix}aisle_album_rate_limits
+             SET hits = CASE WHEN expires_at <= %d THEN 1 ELSE hits + 1 END,
+                 expires_at = CASE WHEN expires_at <= %d THEN %d ELSE expires_at END
+             WHERE bucket_key = %s AND (expires_at <= %d OR hits < %d)",
+            $bucket['now'],
+            $bucket['now'],
+            $bucket['expires_at'],
+            $bucket['key'],
+            $bucket['now'],
+            $limit
+        ));
+
+        // Opportunistically prune expired buckets so the table stays small.
+        if (wp_rand(1, 100) === 1) {
+            $wpdb->query($wpdb->prepare(
+                "DELETE FROM {$wpdb->prefix}aisle_album_rate_limits WHERE expires_at <= %d",
+                $bucket['now']
+            ));
+        }
+        // phpcs:enable
+
+        if ($updated === false) {
+            return true;
+        }
+        return (int) $updated > 0;
+    }
+
+    /**
+     * Release a previously reserved rate-limit slot (clamped at 0).
+     *
+     * @param array $bucket Bucket descriptor returned by get_rate_limit_bucket().
+     */
+    private function decrement_rate_limit($bucket) {
+        if (($bucket['backend'] ?? 'db') === 'cache') {
+            wp_cache_decr($bucket['key'], 1, self::RATE_LIMIT_CACHE_GROUP);
+            return;
+        }
+
+        global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Atomic rate-limit counter in the plugin's own table.
+        $wpdb->query($wpdb->prepare(
+            "UPDATE {$wpdb->prefix}aisle_album_rate_limits SET hits = hits - 1 WHERE bucket_key = %s AND hits > 0",
+            $bucket['key']
+        ));
     }
 
     /**
@@ -639,13 +768,17 @@ class Aisle_Album_Form {
         }
 
         // Bound guessing, without locking out a venue where a few guests mistype.
-        $attempts = array('code', 50, 10 * MINUTE_IN_SECONDS);
-        if (!$this->count_event($attempts[0], $attempts[1], $attempts[2], false)) {
+        // Reserve an attempt slot before checking the hash so concurrent wrong
+        // guesses cannot slip through while wp_check_password() is running.
+        $bucket = $this->get_rate_limit_bucket('code', 10 * MINUTE_IN_SECONDS);
+        if ($bucket && !$this->increment_rate_limit($bucket, 50)) {
             return __('Too many wrong access codes were entered. Please wait ten minutes and try again.', 'aisle-album');
         }
         if (!wp_check_password($code, $settings['access_code_hash'])) {
-            $this->count_event($attempts[0], $attempts[1], $attempts[2]);
             return __('That event access code is not correct.', 'aisle-album');
+        }
+        if ($bucket) {
+            $this->decrement_rate_limit($bucket);
         }
         return '';
     }
