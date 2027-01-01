@@ -80,7 +80,7 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                                 <label class="screen-reader-text" for="cb-select-all-1"><?php esc_html_e('Select all', 'aisle-album'); ?></label>
                                 <input type="checkbox" id="cb-select-all-1">
                             </td>
-                            <th><?php esc_html_e('Media', 'aisle-album'); ?></th>
+                            <th class="wpu-col-media"><?php esc_html_e('Media', 'aisle-album'); ?></th>
                             <th><?php esc_html_e('Type', 'aisle-album'); ?></th>
                             <th><?php esc_html_e('Uploader', 'aisle-album'); ?></th>
                             <th><?php esc_html_e('Upload Date', 'aisle-album'); ?></th>
@@ -91,31 +91,63 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                     <tbody>
                         <?php
                         foreach ($aisle_album_items as $aisle_album_item):
-                            $aisle_album_is_video = $aisle_album_item->file_type === 'video';
-                            $aisle_album_url      = $this->get_media_url($aisle_album_item);
+                            $aisle_album_preview  = $this->get_preview_state($aisle_album_item);
+                            $aisle_album_is_video = $aisle_album_preview['is_video'];
                             ?>
                             <tr>
                                 <th scope="row" class="check-column">
                                     <input type="checkbox" name="photo_ids[]" value="<?php echo esc_attr($aisle_album_item->id); ?>"
                                            aria-label="<?php echo esc_attr($aisle_album_item->filename); ?>">
                                 </th>
-                                <td>
-                                    <?php if ($aisle_album_url && $aisle_album_is_video): ?>
+                                <td class="wpu-col-media">
+                                    <?php if ($aisle_album_preview['missing']): ?>
+                                        <div class="wpu-preview-missing">
+                                            <span class="wpu-preview-missing-title"><?php esc_html_e('File missing', 'aisle-album'); ?></span>
+                                            <span class="wpu-preview-missing-detail"><?php esc_html_e('Original file not found', 'aisle-album'); ?></span>
+                                        </div>
+                                    <?php elseif ($aisle_album_is_video && $aisle_album_preview['can_preview']): ?>
                                         <div class="wpu-video-preview">
-                                            <video src="<?php echo esc_url($aisle_album_url); ?>" width="100" height="100" preload="metadata" controls>
+                                            <video src="<?php echo esc_url($aisle_album_preview['url']); ?>" preload="metadata" controls playsinline>
                                                 <?php esc_html_e('Your browser does not support the video tag.', 'aisle-album'); ?>
                                             </video>
+                                            <a href="<?php echo esc_url($aisle_album_preview['download_url']); ?>" class="wpu-media-download" download="<?php echo esc_attr($aisle_album_item->filename); ?>">
+                                                <?php esc_html_e('Download video', 'aisle-album'); ?>
+                                            </a>
                                         </div>
-                                    <?php elseif ($aisle_album_url): ?>
-                                        <a href="<?php echo esc_url($aisle_album_url); ?>" class="wpu-thumbnail-preview">
-                                            <img src="<?php echo esc_url($this->get_media_url($aisle_album_item, true)); ?>" width="150" height="150" loading="lazy"
+                                    <?php elseif ($aisle_album_is_video): ?>
+                                        <div class="wpu-preview-fallback-wrap">
+                                            <div class="wpu-preview-fallback">
+                                                <span class="dashicons dashicons-video-alt3" aria-hidden="true"></span>
+                                                <span class="wpu-preview-fallback-label"><?php
+                                                    /* translators: %s: uppercase video format extension such as MOV or MKV */
+                                                    echo esc_html(sprintf(__('%s preview unavailable', 'aisle-album'), strtoupper($aisle_album_preview['extension'] ? $aisle_album_preview['extension'] : __('Video', 'aisle-album'))));
+                                                ?></span>
+                                            </div>
+                                            <a href="<?php echo esc_url($aisle_album_preview['download_url']); ?>" class="wpu-media-download" download="<?php echo esc_attr($aisle_album_item->filename); ?>">
+                                                <?php esc_html_e('Download video', 'aisle-album'); ?>
+                                            </a>
+                                        </div>
+                                    <?php elseif (!$aisle_album_preview['can_preview']): ?>
+                                        <div class="wpu-preview-fallback-wrap">
+                                            <div class="wpu-preview-fallback">
+                                                <span class="dashicons dashicons-format-image" aria-hidden="true"></span>
+                                                <span class="wpu-preview-fallback-label"><?php esc_html_e('HEIC preview unavailable', 'aisle-album'); ?></span>
+                                            </div>
+                                            <a href="<?php echo esc_url($aisle_album_preview['download_url']); ?>" class="wpu-media-download" download="<?php echo esc_attr($aisle_album_item->filename); ?>">
+                                                <?php esc_html_e('Download file', 'aisle-album'); ?>
+                                            </a>
+                                        </div>
+                                    <?php else: ?>
+                                        <a href="<?php echo esc_url($aisle_album_preview['url']); ?>"
+                                           class="wpu-thumbnail-preview"
+                                           data-download-url="<?php echo esc_url($aisle_album_preview['download_url']); ?>"
+                                           data-filename="<?php echo esc_attr($aisle_album_item->filename); ?>">
+                                            <img src="<?php echo esc_url($aisle_album_preview['thumb_url']); ?>" width="100" height="100" loading="lazy"
                                                  alt="<?php
                                                     /* translators: %s: Uploader's name */
                                                     echo esc_attr(sprintf(__('Photo by %s', 'aisle-album'), $aisle_album_item->uploader_name));
                                                     ?>">
                                         </a>
-                                    <?php else: ?>
-                                        <?php esc_html_e('File missing', 'aisle-album'); ?>
                                     <?php endif; ?>
                                 </td>
                                 <td>
@@ -134,6 +166,14 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                                     foreach (array('approve' => __('Approve', 'aisle-album'), 'reject' => __('Reject', 'aisle-album')) as $aisle_album_action => $aisle_album_label):
                                         if ($aisle_album_tab === ($aisle_album_action === 'approve' ? 'approved' : 'rejected')
                                             && ($aisle_album_action === 'approve' || !Aisle_Album_Media::is_exposed($aisle_album_item->image_id))) {
+                                            continue;
+                                        }
+                                        if ($aisle_album_action === 'approve' && $aisle_album_preview['missing']) {
+                                            ?>
+                                            <button type="button" class="button button-primary" disabled aria-disabled="true">
+                                                <?php echo esc_html($aisle_album_label); ?>
+                                            </button>
+                                            <?php
                                             continue;
                                         }
                                         $aisle_album_link = add_query_arg(array(
@@ -158,7 +198,15 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
     </div>
 </div>
 
-<div id="wpu-photo-modal" class="wpu-modal" role="dialog" aria-modal="true" aria-label="<?php esc_attr_e('Full size photo', 'aisle-album'); ?>">
+<div id="wpu-photo-modal" class="wpu-modal" role="dialog" aria-modal="true" aria-label="<?php esc_attr_e('Full size photo', 'aisle-album'); ?>" hidden>
     <button type="button" class="wpu-modal-close" aria-label="<?php esc_attr_e('Close', 'aisle-album'); ?>">&times;</button>
-    <img id="wpu-modal-image" class="wpu-modal-content" alt="">
+    <div id="wpu-modal-loading" class="wpu-modal-status" role="status" aria-live="polite" hidden>
+        <span class="spinner is-active" aria-hidden="true"></span>
+        <span class="wpu-modal-status-text"><?php esc_html_e('Loading preview…', 'aisle-album'); ?></span>
+    </div>
+    <div id="wpu-modal-error" class="wpu-modal-status wpu-modal-error" role="alert" hidden>
+        <p class="wpu-modal-status-text"><?php esc_html_e('This photo could not be previewed.', 'aisle-album'); ?></p>
+        <a id="wpu-modal-download" class="button button-secondary" href="#" download><?php esc_html_e('Download file', 'aisle-album'); ?></a>
+    </div>
+    <img id="wpu-modal-image" class="wpu-modal-content" alt="" hidden>
 </div>

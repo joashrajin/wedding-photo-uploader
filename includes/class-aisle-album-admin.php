@@ -15,6 +15,18 @@ class Aisle_Album_Admin {
     const SETTINGS_PAGE = 'aisle-album-settings';
 
     /**
+     * Per-reason failure codes tracked across moderation actions and notices.
+     */
+    const FAILURE_REASONS = array(
+        'missing_file',
+        'unsupported_heic',
+        'corrupt_file',
+        'unwritable_dir',
+        'locked',
+        'failed',
+    );
+
+    /**
      * Hook suffixes of the plugin's admin screens.
      *
      * @var string[]
@@ -55,6 +67,12 @@ class Aisle_Album_Admin {
                 'approve' => __('Are you sure you want to approve the selected items?', 'aisle-album'),
                 'reject'  => __('Are you sure you want to reject the selected items?', 'aisle-album'),
                 'delete'  => __('Are you sure you want to delete the selected items? This action cannot be undone.', 'aisle-album'),
+            ),
+            'modal'    => array(
+                'loading'                 => __('Loading preview…', 'aisle-album'),
+                'previewError'            => __('This photo could not be previewed.', 'aisle-album'),
+                'download'                => __('Download file', 'aisle-album'),
+                'videoPreviewUnavailable' => __('Video preview unavailable', 'aisle-album'),
             ),
         ));
     }
@@ -105,7 +123,7 @@ class Aisle_Album_Admin {
         $outcomes = $this->apply_to_all($action, array(absint($_GET['photo_id'])), $tab);
 
         // From the pending tab, follow the item to its new tab.
-        if (!$outcomes['failed'] && $tab === 'pending') {
+        if (!$this->count_failures($outcomes) && $tab === 'pending') {
             $tab = $action === 'approve' ? 'approved' : 'rejected';
         }
         $this->redirect($tab, $action, $outcomes);
@@ -142,14 +160,35 @@ class Aisle_Album_Admin {
      * @return int[] How many items had each outcome of apply_action().
      */
     private function apply_to_all($action, $ids, $tab) {
-        $outcomes = array('count' => 0, 'failed' => 0, 'exposed' => 0);
+        $outcomes = array('count' => 0, 'exposed' => 0);
+        foreach (self::FAILURE_REASONS as $reason) {
+            $outcomes[$reason] = 0;
+        }
         if (Aisle_Album_Activator::is_upgrading()) {
             $this->redirect($tab, 'busy');
         }
         foreach ($ids as $id) {
-            $outcomes[$this->apply_action($action, $id)]++;
+            $outcome = $this->apply_action($action, $id);
+            if (!isset($outcomes[$outcome])) {
+                $outcome = 'failed';
+            }
+            $outcomes[$outcome]++;
         }
         return $outcomes;
+    }
+
+    /**
+     * Total failed items across all specific failure reasons.
+     *
+     * @param int[] $outcomes Outcome counts keyed by outcome code.
+     * @return int
+     */
+    private function count_failures($outcomes) {
+        $total = 0;
+        foreach (self::FAILURE_REASONS as $reason) {
+            $total += isset($outcomes[$reason]) ? (int) $outcomes[$reason] : 0;
+        }
+        return $total;
     }
 
     private function require_permission() {
@@ -159,6 +198,7 @@ class Aisle_Album_Admin {
     }
 
     private function redirect($tab, $result, $outcomes = array()) {
+        $outcomes = array_filter($outcomes);
         wp_safe_redirect(add_query_arg(array_merge(array(
             'page'   => self::PAGE,
             'tab'    => $tab,
@@ -171,12 +211,12 @@ class Aisle_Album_Admin {
      * Approve, reject or delete one item, keeping its files in step so that only
      * approved media is public.
      *
-     * @return string 'count' if it succeeded, 'failed' if it did not, or 'exposed' if the
-     *                item was rejected but its file is still publicly reachable.
+     * @return string 'count' if it succeeded, 'exposed' if the item was rejected but its
+     *                file is still publicly reachable, or a specific failure reason code.
      */
     private function apply_action($action, $id) {
         if (!Aisle_Album_Media::lock($id)) {
-            return 'failed';
+            return 'locked';
         }
         try {
             return $this->change_item($action, $id);
@@ -192,13 +232,14 @@ class Aisle_Album_Admin {
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table.
         $image_id = (int) $wpdb->get_var($wpdb->prepare("SELECT image_id FROM {$wpdb->prefix}aisle_album_uploads WHERE id = %d", $id));
         if (!$image_id) {
-            return 'failed';
+            return 'missing_file';
         }
 
         if ($action === 'delete') {
+            $reason = null;
             // Removes the file, all its thumbnails and the Media Library entry.
-            if (get_post($image_id) && !Aisle_Album_Media::delete($image_id)) {
-                return 'failed';
+            if (get_post($image_id) && !Aisle_Album_Media::delete($image_id, $reason)) {
+                return $reason ? $reason : 'failed';
             }
             $wpdb->delete($table, array('id' => $id), array('%d'));
             return 'count';
@@ -207,10 +248,13 @@ class Aisle_Album_Admin {
         $approve = $action === 'approve';
         $moved   = true;
         if (get_post($image_id)) {
-            $moved = $approve ? Aisle_Album_Media::publish($image_id) : Aisle_Album_Media::hide($image_id);
+            $reason = null;
+            $moved  = $approve ? Aisle_Album_Media::publish($image_id, $reason) : Aisle_Album_Media::hide($image_id);
             if ($approve && !$moved) {
-                return 'failed';
+                return $reason ? $reason : 'failed';
             }
+        } elseif ($approve) {
+            return 'missing_file';
         }
         $updated = $wpdb->update($table, array('status' => $approve ? 'approved' : 'rejected'), array('id' => $id), array('%s'), array('%d'));
         // phpcs:enable
@@ -304,10 +348,13 @@ class Aisle_Album_Admin {
      */
     private function render_result_notice() {
         // phpcs:disable WordPress.Security.NonceVerification.Recommended -- Only chooses which message to show.
-        $result  = isset($_GET['result']) ? sanitize_key($_GET['result']) : '';
-        $count   = isset($_GET['count']) ? absint($_GET['count']) : 0;
-        $failed  = isset($_GET['failed']) ? absint($_GET['failed']) : 0;
-        $exposed = isset($_GET['exposed']) ? absint($_GET['exposed']) : 0;
+        $result   = isset($_GET['result']) ? sanitize_key($_GET['result']) : '';
+        $count    = isset($_GET['count']) ? absint($_GET['count']) : 0;
+        $exposed  = isset($_GET['exposed']) ? absint($_GET['exposed']) : 0;
+        $failures = array();
+        foreach (self::FAILURE_REASONS as $reason) {
+            $failures[$reason] = isset($_GET[$reason]) ? absint($_GET[$reason]) : 0;
+        }
         // phpcs:enable
 
         if (Aisle_Album_Activator::has_failed()) {
@@ -347,13 +394,17 @@ class Aisle_Album_Admin {
         if ($count || $type === 'error') {
             printf('<div class="notice notice-%s is-dismissible"><p>%s</p></div>', esc_attr($type), esc_html($message));
         }
-        if ($failed) {
-            printf('<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html(sprintf(
-                /* translators: %d: number of items */
-                _n('%d item could not be updated. Its file may be damaged, missing or in a format this server cannot convert (such as HEIC), or the uploads directory may not be writable.', '%d items could not be updated. Their files may be damaged, missing or in a format this server cannot convert (such as HEIC), or the uploads directory may not be writable.', $failed, 'aisle-album'),
-                $failed
-            )));
+
+        foreach ($failures as $reason => $reason_count) {
+            if (!$reason_count) {
+                continue;
+            }
+            printf(
+                '<div class="notice notice-error is-dismissible"><p>%s</p></div>',
+                esc_html($this->get_failure_notice_message($reason, $reason_count))
+            );
         }
+
         if ($exposed) {
             printf('<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html(sprintf(
                 /* translators: %d: number of items */
@@ -364,26 +415,136 @@ class Aisle_Album_Admin {
     }
 
     /**
+     * Build a targeted error message for a specific moderation failure reason.
+     *
+     * @param string $reason Failure reason code.
+     * @param int    $count  Number of items that failed for this reason.
+     * @return string
+     */
+    private function get_failure_notice_message($reason, $count) {
+        switch ($reason) {
+            case 'missing_file':
+                return sprintf(
+                    /* translators: %d: number of items */
+                    _n('%d item could not be approved because its file is missing from the uploads folder. Reject or delete the row to clean up the queue.', '%d items could not be approved because their files are missing from the uploads folder. Reject or delete the rows to clean up the queue.', $count, 'aisle-album'),
+                    $count
+                );
+            case 'unsupported_heic':
+                return sprintf(
+                    /* translators: %d: number of items */
+                    _n('%d item could not be approved because this server cannot convert HEIC photos. Enable Imagick with HEIC support on WordPress 6.7+, or download the file and re-upload it as JPEG.', '%d items could not be approved because this server cannot convert HEIC photos. Enable Imagick with HEIC support on WordPress 6.7+, or download the files and re-upload them as JPEG.', $count, 'aisle-album'),
+                    $count
+                );
+            case 'corrupt_file':
+                return sprintf(
+                    /* translators: %d: number of items */
+                    _n('%d item could not be approved because its image file is damaged or could not be processed.', '%d items could not be approved because their image files are damaged or could not be processed.', $count, 'aisle-album'),
+                    $count
+                );
+            case 'unwritable_dir':
+                return sprintf(
+                    /* translators: %d: number of items */
+                    _n('%d item could not be updated because the WordPress uploads directory is not writable. Ask your host to fix folder permissions and try again.', '%d items could not be updated because the WordPress uploads directory is not writable. Ask your host to fix folder permissions and try again.', $count, 'aisle-album'),
+                    $count
+                );
+            case 'locked':
+                return sprintf(
+                    /* translators: %d: number of items */
+                    _n('%d item is currently being updated by another request. Please try again in a moment.', '%d items are currently being updated by another request. Please try again in a moment.', $count, 'aisle-album'),
+                    $count
+                );
+            default:
+                return sprintf(
+                    /* translators: %d: number of items */
+                    _n('%d item could not be updated. Please try again.', '%d items could not be updated. Please try again.', $count, 'aisle-album'),
+                    $count
+                );
+        }
+    }
+
+    /**
      * Address of an item's file for moderators. The web server does not hand out
      * unapproved files, so those come from send_preview().
      *
+     * @param object $item      Upload row from the plugin's table.
+     * @param bool   $thumbnail Whether to request the thumbnail size.
+     * @param bool   $download  Whether to request an attachment download URL.
      * @return string Empty if the file is missing.
      */
-    private function get_media_url($item, $thumbnail = false) {
+    private function get_media_url($item, $thumbnail = false, $download = false) {
         $file = get_attached_file($item->image_id);
         if (!$file) {
             return '';
         }
         if (!Aisle_Album_Media::is_private_path($file)) {
-            $image = $thumbnail ? wp_get_attachment_image_url($item->image_id, 'thumbnail') : '';
+            $image = $thumbnail && !$download ? wp_get_attachment_image_url($item->image_id, 'thumbnail') : '';
             return (string) ($image ? $image : wp_get_attachment_url($item->image_id));
         }
-        return add_query_arg(array(
+        if (!is_file($file)) {
+            return '';
+        }
+        $args = array(
             'action'      => 'aisle_album_preview',
             'photo_id'    => $item->id,
-            'thumbnail'   => $thumbnail ? 1 : 0,
+            'thumbnail'   => $thumbnail && !$download ? 1 : 0,
             '_ajax_nonce' => wp_create_nonce('aisle_album_preview'),
-        ), admin_url('admin-ajax.php'));
+        );
+        if ($download) {
+            $args['download'] = 1;
+        }
+        return add_query_arg($args, admin_url('admin-ajax.php'));
+    }
+
+    /**
+     * Describe how a moderation row's media should be previewed in the table.
+     *
+     * @param object $item Upload row from the plugin's table.
+     * @return array{missing: bool, is_video: bool, url: string, thumb_url: string, download_url: string, extension: string, can_preview: bool}
+     */
+    private function get_preview_state($item) {
+        $is_video     = $item->file_type === 'video';
+        $url          = $this->get_media_url($item);
+        $file         = get_attached_file($item->image_id);
+        $path_for_ext = $file ? $file : (string) $item->filename;
+        $extension    = strtolower((string) pathinfo($path_for_ext, PATHINFO_EXTENSION));
+
+        if (!$url) {
+            return array(
+                'missing'      => true,
+                'is_video'     => $is_video,
+                'url'          => '',
+                'thumb_url'    => '',
+                'download_url' => '',
+                'extension'    => $extension,
+                'can_preview'  => false,
+            );
+        }
+
+        $download_url = $this->get_media_url($item, false, true);
+        if ($is_video) {
+            return array(
+                'missing'      => false,
+                'is_video'     => true,
+                'url'          => $url,
+                'thumb_url'    => '',
+                'download_url' => $download_url,
+                'extension'    => $extension,
+                'can_preview'  => Aisle_Album_Media::is_web_video($path_for_ext),
+            );
+        }
+
+        $is_heic     = Aisle_Album_Media::is_heic($path_for_ext);
+        $can_preview = !$is_heic || ($file && Aisle_Album_Media::is_private_path($file) && Aisle_Album_Media::can_convert_heic());
+
+        return array(
+            'missing'      => false,
+            'is_video'     => false,
+            'url'          => $url,
+            'thumb_url'    => $can_preview ? $this->get_media_url($item, true) : '',
+            'download_url' => $download_url,
+            'extension'    => $extension,
+            'can_preview'  => $can_preview,
+        );
     }
 
     /**
@@ -397,8 +558,13 @@ class Aisle_Album_Admin {
 
         $id = isset($_GET['photo_id']) ? absint($_GET['photo_id']) : 0;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table.
-        $image_id = (int) $wpdb->get_var($wpdb->prepare("SELECT image_id FROM {$wpdb->prefix}aisle_album_uploads WHERE id = %d", $id));
-        Aisle_Album_Media::send($image_id, !empty($_GET['thumbnail']));
+        $row = $wpdb->get_row($wpdb->prepare("SELECT image_id, filename FROM {$wpdb->prefix}aisle_album_uploads WHERE id = %d", $id));
+        Aisle_Album_Media::send(
+            $row ? (int) $row->image_id : 0,
+            !empty($_GET['thumbnail']),
+            !empty($_GET['download']),
+            $row ? (string) $row->filename : ''
+        );
     }
 
     /**
