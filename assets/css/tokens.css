@@ -1,0 +1,33 @@
+/* Shared WCAG 2.2 Level AA accessible color tokens.
+ * Override any --wpu-* property in a theme stylesheet to customize colors
+ * while preserving accessible defaults for unchanged tokens.
+ */
+:root {
+    --wpu-danger-bg: #b42318;
+    --wpu-danger-bg-hover: #911b12;
+    --wpu-danger-text: #ffffff;
+    --wpu-text-muted: #555555;
+    --wpu-text-success: #15662c;
+    --wpu-text-progress-status: #545b62;
+    --wpu-border-control: #6e6e7a;
+    --wpu-focus-ring: #2271b1;
+    --wpu-focus-ring-offset: 2px;
+}
+
+@media (prefers-contrast: more) {
+    :root {
+        --wpu-danger-bg: #8a160f;
+        --wpu-danger-bg-hover: #6e100a;
+        --wpu-text-success: #0e4b20;
+        --wpu-text-progress-status: #333333;
+        --wpu-border-control: #3c3c44;
+        --wpu-focus-ring: #0d3b66;
+    }
+}
+
+@media (forced-colors: active) {
+    :root {
+        --wpu-border-control: ButtonBorder;
+        --wpu-focus-ring: Highlight;
+    }
+}

@@ -54,7 +54,8 @@ class Aisle_Album_Form {
      * Register the uploader block and its front-end assets.
      */
     public function register_block() {
-        wp_register_style('aisle-album', AISLE_ALBUM_URL . 'assets/css/styles.css', array('dashicons'), AISLE_ALBUM_VERSION);
+        wp_register_style('aisle-album-tokens', AISLE_ALBUM_URL . 'assets/css/tokens.css', array(), AISLE_ALBUM_VERSION);
+        wp_register_style('aisle-album', AISLE_ALBUM_URL . 'assets/css/styles.css', array('dashicons', 'aisle-album-tokens'), AISLE_ALBUM_VERSION);
         wp_register_script('aisle-album-form', AISLE_ALBUM_URL . 'assets/js/scripts.js', array('jquery'), AISLE_ALBUM_VERSION, true);
 
         register_block_type(AISLE_ALBUM_DIR . 'blocks/uploader', array(

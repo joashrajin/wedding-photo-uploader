@@ -46,7 +46,11 @@ class Aisle_Album_Admin {
             return;
         }
 
-        wp_enqueue_style('aisle-album-admin', AISLE_ALBUM_URL . 'assets/css/admin.css', array(), AISLE_ALBUM_VERSION);
+        if (!wp_style_is('aisle-album-tokens', 'registered')) {
+            wp_register_style('aisle-album-tokens', AISLE_ALBUM_URL . 'assets/css/tokens.css', array(), AISLE_ALBUM_VERSION);
+        }
+
+        wp_enqueue_style('aisle-album-admin', AISLE_ALBUM_URL . 'assets/css/admin.css', array('aisle-album-tokens'), AISLE_ALBUM_VERSION);
         wp_enqueue_script('aisle-album-admin', AISLE_ALBUM_URL . 'assets/js/admin.js', array('jquery'), AISLE_ALBUM_VERSION, true);
         wp_localize_script('aisle-album-admin', 'aisleAlbumAdmin', array(
             'noAction' => __('Please select a bulk action.', 'aisle-album'),
