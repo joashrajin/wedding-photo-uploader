@@ -43,6 +43,11 @@ class Aisle_Album_Form {
      */
     private $unfinished = null;
 
+    /**
+     * Whether the front-end configuration script has been attached for this request.
+     */
+    private $script_data_added = false;
+
     public function __construct() {
         add_action('init', array($this, 'register_block'));
         add_action('wp_enqueue_scripts', array($this, 'enqueue_early'));
@@ -83,11 +88,18 @@ class Aisle_Album_Form {
 
         wp_enqueue_style('aisle-album');
         wp_enqueue_script('aisle-album-form');
-        wp_localize_script('aisle-album-form', 'aisleAlbum', array(
-            'ajaxUrl'       => admin_url('admin-ajax.php'),
-            'maxPhotoBytes' => $max_photo,
-            'maxVideoBytes' => $max_video,
-        ));
+        if (!$this->script_data_added) {
+            $this->script_data_added = true;
+            wp_add_inline_script(
+                'aisle-album-form',
+                'window.aisleAlbum = ' . wp_json_encode(array(
+                    'ajaxUrl'       => admin_url('admin-ajax.php'),
+                    'maxPhotoBytes' => $max_photo,
+                    'maxVideoBytes' => $max_video,
+                ), JSON_HEX_TAG) . ';',
+                'before'
+            );
+        }
 
         $styles = array();
         if (!empty($attributes['fontSize'])) {

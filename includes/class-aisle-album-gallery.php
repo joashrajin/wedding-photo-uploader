@@ -47,10 +47,10 @@ class Aisle_Album_Gallery {
         }
         $sizes['full'] = 'full';
 
-        wp_localize_script(
+        wp_add_inline_script(
             self::EDITOR_SCRIPT,
-            'aisleAlbumGallery',
-            array('imageSizes' => $sizes)
+            'window.aisleAlbumGallery = ' . wp_json_encode(array('imageSizes' => $sizes), JSON_HEX_TAG) . ';',
+            'before'
         );
     }
 
