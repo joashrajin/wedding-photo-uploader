@@ -27,6 +27,7 @@ registerBlockType('wedding-photo-uploader/gallery', {
             filterType,
             sortBy,
             showFilters,
+            perPage = 24,
             backgroundColor,
             textColor,
             fontSize,
@@ -92,6 +93,13 @@ registerBlockType('wedding-photo-uploader/gallery', {
                                 { value: 'filename_desc', label: __('File name (Z–A)', 'aisle-album') }
                             ]}
                             onChange={(value) => setAttributes({ sortBy: value })}
+                        />
+                        <RangeControl
+                            label={__('Items Per Page', 'aisle-album')}
+                            value={perPage}
+                            onChange={(value) => setAttributes({ perPage: value })}
+                            min={1}
+                            max={100}
                         />
                         <ToggleControl
                             label={__('Show Filter Buttons', 'aisle-album')}
