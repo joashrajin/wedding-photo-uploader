@@ -25,7 +25,7 @@ if (!isset($aisle_album_tabs[$aisle_album_tab])) {
 }
 
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table; moderators need current data.
-$aisle_album_counts = $wpdb->get_results("SELECT status, COUNT(*) AS total FROM {$wpdb->prefix}aisle_album_uploads GROUP BY status", OBJECT_K);
+$aisle_album_counts = $wpdb->get_results("SELECT status, COUNT(*) AS total FROM {$wpdb->prefix}aisle_album_uploads WHERE status IN ('pending', 'approved', 'rejected') GROUP BY status", OBJECT_K);
 $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
     "SELECT * FROM {$wpdb->prefix}aisle_album_uploads WHERE status = %s ORDER BY date_uploaded DESC, id DESC",
     $aisle_album_tab

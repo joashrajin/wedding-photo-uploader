@@ -20,6 +20,21 @@ class Aisle_Album_Form {
     const TRAP_FIELD = 'aisle_album_extra';
 
     /**
+     * Row status while an upload has reserved a quota slot and is still being processed.
+     */
+    const RESERVATION_STATUS = 'uploading';
+
+    /**
+     * Seconds to wait for the quota lock before asking the guest to retry.
+     */
+    const QUOTA_LOCK_TIMEOUT = 5;
+
+    /**
+     * Seconds after which an unfinished reservation row is considered abandoned.
+     */
+    const RESERVATION_TTL = 900;
+
+    /**
      * Every media type the plugin can accept, by file extension. The types must
      * match WordPress's own list, or wp_handle_upload() refuses the file.
      */
@@ -386,17 +401,23 @@ class Aisle_Album_Form {
             }
         }
 
-        $full = $this->check_quota($uploader_name, $settings);
-        if ($full) {
-            return new WP_Error('quota', $full, 'stop');
+        $reservation = $this->reserve_quota_slot($uploader_name, $name, $kind, $settings);
+        if (is_wp_error($reservation)) {
+            return $reservation;
         }
 
-        Aisle_Album_Media::check_private_dir();
+        $this->unfinished = array(
+            'path'           => '',
+            'site'           => get_current_blog_id(),
+            'id'             => 0,
+            'reservation_id' => $reservation,
+        );
 
         // Other plugins may act on new media, and fail.
         $file['name'] = $name;
         try {
-            $error = $this->save_file($file, $kind, $allowed, $uploader_name);
+            Aisle_Album_Media::check_private_dir();
+            $error = $this->save_file($file, $kind, $allowed, $uploader_name, $reservation);
         } catch (Throwable $e) {
             $error = $this->get_save_error($name);
         }
@@ -413,7 +434,7 @@ class Aisle_Album_Form {
      *
      * @return string What to tell the guest if that failed, or ''.
      */
-    private function save_file($file, $kind, $allowed, $uploader_name) {
+    private function save_file($file, $kind, $allowed, $uploader_name, $reservation_id) {
         global $wpdb;
 
         $name = $file['name'];
@@ -463,18 +484,20 @@ class Aisle_Album_Form {
             return $this->get_photo_error($name);
         }
 
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- The plugin's own table.
-        $saved = $wpdb->insert(
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table.
+        $saved = $wpdb->update(
             $wpdb->prefix . 'aisle_album_uploads',
             array(
                 'image_id'      => $attach_id,
-                'uploader_name' => $uploader_name,
-                'filename'      => mb_substr($name, 0, 255),
-                'file_type'     => $kind,
                 'status'        => 'pending',
                 'date_uploaded' => current_time('mysql'),
             ),
-            array('%d', '%s', '%s', '%s', '%s', '%s')
+            array(
+                'id'     => $reservation_id,
+                'status' => self::RESERVATION_STATUS,
+            ),
+            array('%d', '%s', '%s'),
+            array('%d', '%s')
         );
         if (!$saved) {
             return $this->get_save_error($name);
@@ -500,6 +523,9 @@ class Aisle_Album_Form {
      * plugin added meanwhile, or media with the same ID on another site of a network.
      */
     private function is_unfinished($attachment_id) {
+        if (!$this->unfinished || $this->unfinished['path'] === '') {
+            return false;
+        }
         $file = (string) get_attached_file($attachment_id, true);
         return get_current_blog_id() === $this->unfinished['site']
             && strpos(wp_basename($file), pathinfo($this->unfinished['path'], PATHINFO_FILENAME)) === 0;
@@ -518,18 +544,35 @@ class Aisle_Album_Form {
             restore_current_blog();
         }
 
-        $path   = $this->unfinished['path'];
-        $id     = $this->unfinished['id'];
-        $delete = $id && $this->is_unfinished($id);
+        $path           = $this->unfinished['path'];
+        $id             = $this->unfinished['id'];
+        $reservation_id = (int) ($this->unfinished['reservation_id'] ?? 0);
+        $delete         = $id && $this->is_unfinished($id);
         $this->unfinished = null;
+
+        if ($reservation_id) {
+            global $wpdb;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table.
+            $wpdb->delete(
+                $wpdb->prefix . 'aisle_album_uploads',
+                array(
+                    'id'     => $reservation_id,
+                    'status' => self::RESERVATION_STATUS,
+                ),
+                array('%d', '%s')
+            );
+        }
+
         if ($delete) {
             Aisle_Album_Media::delete($id);
         }
-        // Every file made from the upload starts with its random name.
-        $names = is_dir(dirname($path)) ? scandir(dirname($path)) : array();
-        foreach ($names as $name) {
-            if (strpos($name, pathinfo($path, PATHINFO_FILENAME)) === 0) {
-                wp_delete_file(dirname($path) . '/' . $name);
+        if ($path !== '') {
+            // Every file made from the upload starts with its random name.
+            $names = is_dir(dirname($path)) ? scandir(dirname($path)) : array();
+            foreach ($names as $name) {
+                if (strpos($name, pathinfo($path, PATHINFO_FILENAME)) === 0) {
+                    wp_delete_file(dirname($path) . '/' . $name);
+                }
             }
         }
     }
@@ -563,7 +606,13 @@ class Aisle_Album_Form {
             $filename = Aisle_Album_Media::get_random_name() . strtolower($ext);
         } while (file_exists($dir . '/' . $filename));
 
-        $this->unfinished = array('path' => $dir . '/' . $filename, 'site' => get_current_blog_id(), 'id' => 0);
+        $reservation_id   = is_array($this->unfinished) ? (int) ($this->unfinished['reservation_id'] ?? 0) : 0;
+        $this->unfinished = array(
+            'path'           => $dir . '/' . $filename,
+            'site'           => get_current_blog_id(),
+            'id'             => 0,
+            'reservation_id' => $reservation_id,
+        );
         return $filename;
     }
 
@@ -648,6 +697,162 @@ class Aisle_Album_Form {
             return __('That event access code is not correct.', 'aisle-album');
         }
         return '';
+    }
+
+    /**
+     * Atomically check quotas and reserve a row before slow media processing.
+     *
+     * @return int|WP_Error The reserved row ID, or what went wrong.
+     */
+    private function reserve_quota_slot($uploader_name, $name, $kind, $settings) {
+        global $wpdb;
+
+        $lock = $this->acquire_quota_lock();
+        if (!$lock) {
+            return new WP_Error(
+                'quota_busy',
+                __('Too many uploads are being processed right now. Please try again in a moment.', 'aisle-album')
+            );
+        }
+
+        try {
+            $this->cleanup_stale_reservations();
+
+            $full = $this->check_quota($uploader_name, $settings);
+            if ($full) {
+                return new WP_Error('quota', $full, 'stop');
+            }
+
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- The plugin's own table.
+            $inserted = $wpdb->insert(
+                $wpdb->prefix . 'aisle_album_uploads',
+                array(
+                    'image_id'      => 0,
+                    'uploader_name' => $uploader_name,
+                    'filename'      => mb_substr($name, 0, 255),
+                    'file_type'     => $kind,
+                    'status'        => self::RESERVATION_STATUS,
+                    'date_uploaded' => current_time('mysql'),
+                ),
+                array('%d', '%s', '%s', '%s', '%s', '%s')
+            );
+            $reservation_id = $inserted ? (int) $wpdb->insert_id : 0;
+            if (!$reservation_id) {
+                return new WP_Error('save', $this->get_save_error($name));
+            }
+
+            return $reservation_id;
+        } finally {
+            $this->release_quota_lock($lock);
+        }
+    }
+
+    /**
+     * Acquire a site-scoped lock around quota checks and slot reservations.
+     *
+     * Uses MySQL advisory locks when available, falling back to a local file lock
+     * on database engines that do not implement GET_LOCK().
+     *
+     * @return array|null Lock descriptor on success, or null if the lock could not be acquired.
+     */
+    private function acquire_quota_lock() {
+        global $wpdb;
+
+        $db_name   = defined('DB_NAME') ? DB_NAME : '';
+        $lock_name = 'aisle_album_quota_' . md5($db_name . '|' . $wpdb->prefix);
+        $timeout   = max(1, (int) apply_filters('aisle_album_quota_lock_timeout', self::QUOTA_LOCK_TIMEOUT));
+
+        $show             = $wpdb->suppress_errors(true);
+        $wpdb->last_error = '';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Advisory lock, not a data query.
+        $result           = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, %d)', $lock_name, $timeout));
+        $last_error       = $wpdb->last_error;
+        $wpdb->suppress_errors($show);
+
+        if ($result === '1' || $result === 1) {
+            return array('type' => 'db', 'name' => $lock_name);
+        }
+        if ($result === '0' || $result === 0) {
+            return null;
+        }
+        if ($last_error !== '') {
+            return $this->acquire_file_quota_lock($lock_name, $timeout);
+        }
+        return null;
+    }
+
+    /**
+     * Fallback file lock for environments where MySQL GET_LOCK() is unavailable.
+     *
+     * @return array|null Lock descriptor on success, or null on timeout/error.
+     */
+    private function acquire_file_quota_lock($lock_name, $timeout) {
+        $dir = function_exists('get_temp_dir') ? get_temp_dir() : sys_get_temp_dir();
+        $path = rtrim($dir, '/\\') . '/' . $lock_name . '.lock';
+
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Advisory file lock when DB locks are unavailable.
+        $handle = @fopen($path, 'c');
+        if (!$handle) {
+            return null;
+        }
+
+        $deadline = microtime(true) + $timeout;
+        do {
+            if (flock($handle, LOCK_EX | LOCK_NB)) {
+                return array('type' => 'file', 'handle' => $handle);
+            }
+            usleep(50000);
+        } while (microtime(true) < $deadline);
+
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Releases handle on lock timeout.
+        fclose($handle);
+        return null;
+    }
+
+    /**
+     * Release the lock previously returned by acquire_quota_lock().
+     */
+    private function release_quota_lock($lock) {
+        if (!is_array($lock) || empty($lock['type'])) {
+            return;
+        }
+
+        if ($lock['type'] === 'db') {
+            global $wpdb;
+            $show = $wpdb->suppress_errors(true);
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Advisory lock release.
+            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock['name']));
+            $wpdb->suppress_errors($show);
+            return;
+        }
+
+        if ($lock['type'] === 'file' && !empty($lock['handle']) && is_resource($lock['handle'])) {
+            flock($lock['handle'], LOCK_UN);
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Releases fallback file lock.
+            fclose($lock['handle']);
+        }
+    }
+
+    /**
+     * Remove abandoned reservation rows left behind if a worker crashed before
+     * discard_unfinished() could run.
+     */
+    private function cleanup_stale_reservations() {
+        global $wpdb;
+
+        $ttl = max(60, (int) apply_filters('aisle_album_quota_reservation_ttl', self::RESERVATION_TTL));
+        $now = DateTimeImmutable::createFromFormat('Y-m-d H:i:s', current_time('mysql'), new DateTimeZone('UTC'));
+        if (!$now) {
+            return;
+        }
+        $cutoff = $now->modify('-' . $ttl . ' seconds')->format('Y-m-d H:i:s');
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table.
+        $wpdb->query($wpdb->prepare(
+            "DELETE FROM {$wpdb->prefix}aisle_album_uploads WHERE status = %s AND date_uploaded < %s",
+            self::RESERVATION_STATUS,
+            $cutoff
+        ));
     }
 
     /**
