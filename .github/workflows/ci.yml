@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Additional parallel required jobs (lint:js, lint:css, lint:pkg-json,
+  # lint:md:docs, check-licenses) can be added here alongside node-build
+  # and php-syntax once sibling linter fixes land.
+
+  node-build:
+    name: Node build & drift check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check Node and npm engines
+        run: npm run check-engines
+
+      - name: Build Gutenberg blocks
+        run: npm run build
+
+      - name: Verify committed block builds have no drift
+        run: git diff --exit-code blocks/
+
+  php-syntax:
+    name: PHP ${{ matrix.php-version }} syntax check
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php-version:
+          - '7.4'
+          - '8.0'
+          - '8.1'
+          - '8.2'
+          - '8.3'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP ${{ matrix.php-version }}
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php-version }}
+          coverage: none
+
+      - name: Lint tracked PHP files
+        shell: bash
+        run: |
+          set -euo pipefail
+          status=0
+          count=0
+          while IFS= read -r -d '' file; do
+            count=$((count + 1))
+            php -l "$file" || status=1
+          done < <(git ls-files -z -- '*.php' ':!node_modules/**')
+          if [ "$count" -eq 0 ]; then
+            echo "Error: no tracked PHP files found to lint." >&2
+            exit 1
+          fi
+          exit "$status"

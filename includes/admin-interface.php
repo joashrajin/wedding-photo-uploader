@@ -18,19 +18,42 @@ $aisle_album_tabs = array(
     'rejected' => array('label' => __('Rejected', 'aisle-album'), 'empty' => __('No rejected media.', 'aisle-album')),
 );
 
-// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only chooses which tab to show.
-$aisle_album_tab = isset($_GET['tab']) ? sanitize_key($_GET['tab']) : 'pending';
+// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Only chooses which tab and page to show.
+$aisle_album_tab  = isset($_GET['tab']) ? sanitize_key($_GET['tab']) : 'pending';
+$aisle_album_page = isset($_GET['paged']) ? max(1, absint($_GET['paged'])) : 1;
+// phpcs:enable
 if (!isset($aisle_album_tabs[$aisle_album_tab])) {
     $aisle_album_tab = 'pending';
 }
 
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table; moderators need current data.
 $aisle_album_counts = $wpdb->get_results("SELECT status, COUNT(*) AS total FROM {$wpdb->prefix}aisle_album_uploads GROUP BY status", OBJECT_K);
+$aisle_album_total  = (int) ($aisle_album_counts[$aisle_album_tab]->total ?? 0);
+$aisle_album_pages  = max(1, (int) ceil($aisle_album_total / self::PER_PAGE));
+$aisle_album_page   = min($aisle_album_page, $aisle_album_pages); // The last page may be gone after an action.
 $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
-    "SELECT * FROM {$wpdb->prefix}aisle_album_uploads WHERE status = %s ORDER BY date_uploaded DESC, id DESC",
-    $aisle_album_tab
+    "SELECT * FROM {$wpdb->prefix}aisle_album_uploads WHERE status = %s ORDER BY date_uploaded DESC, id DESC LIMIT %d OFFSET %d",
+    $aisle_album_tab,
+    self::PER_PAGE,
+    ($aisle_album_page - 1) * self::PER_PAGE
 ));
 // phpcs:enable
+
+// Load all attachments in one query instead of one per item.
+_prime_post_caches(array_map('intval', wp_list_pluck($aisle_album_items, 'image_id')), false, true);
+
+// paginate_links() copies the current address, which may hold the result of the last action.
+$aisle_album_clean_link = function ($link) {
+    return remove_query_arg(array_merge(array('result', 'count', 'exposed'), self::FAILURE_REASONS), $link);
+};
+add_filter('paginate_links', $aisle_album_clean_link);
+$aisle_album_links = paginate_links(array(
+    'base'    => admin_url('admin.php?page=aisle-album&tab=' . $aisle_album_tab . '%_%'),
+    'format'  => '&paged=%#%',
+    'total'   => $aisle_album_pages,
+    'current' => $aisle_album_page,
+));
+remove_filter('paginate_links', $aisle_album_clean_link);
 ?>
 
 <div class="wrap">
@@ -49,12 +72,16 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
     </nav>
 
     <div class="tab-content">
+        <?php if ($aisle_album_tab === 'rejected'): ?>
+            <p><?php esc_html_e('Rejected files are kept privately, so you can still approve them. They count towards the upload limits until you delete them.', 'aisle-album'); ?></p>
+        <?php endif; ?>
         <?php if (empty($aisle_album_items)): ?>
             <p><?php echo esc_html($aisle_album_tabs[$aisle_album_tab]['empty']); ?></p>
         <?php else: ?>
             <form method="post" action="" id="wpu-bulk-form">
                 <?php wp_nonce_field('aisle_album_bulk', 'bulk_nonce'); ?>
                 <input type="hidden" name="current_tab" value="<?php echo esc_attr($aisle_album_tab); ?>">
+                <input type="hidden" name="current_page" value="<?php echo esc_attr($aisle_album_page); ?>">
 
                 <div class="tablenav top">
                     <div class="alignleft actions bulkactions">
@@ -71,6 +98,7 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                         </select>
                         <input type="submit" class="button action" value="<?php esc_attr_e('Apply', 'aisle-album'); ?>">
                     </div>
+                    <div class="tablenav-pages"><?php echo wp_kses_post($aisle_album_links); ?></div>
                 </div>
 
                 <table class="wp-list-table widefat fixed striped">
@@ -107,7 +135,7 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                                         </div>
                                     <?php elseif ($aisle_album_is_video && $aisle_album_preview['can_preview']): ?>
                                         <div class="wpu-video-preview">
-                                            <video src="<?php echo esc_url($aisle_album_preview['url']); ?>" preload="metadata" controls playsinline>
+                                            <video data-src="<?php echo esc_url($aisle_album_preview['url']); ?>" preload="metadata" controls playsinline>
                                                 <?php esc_html_e('Your browser does not support the video tag.', 'aisle-album'); ?>
                                             </video>
                                             <a href="<?php echo esc_url($aisle_album_preview['download_url']); ?>" class="wpu-media-download" download="<?php echo esc_attr($aisle_album_item->filename); ?>">
@@ -179,6 +207,7 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                                         $aisle_album_link = add_query_arg(array(
                                             'page'     => 'aisle-album',
                                             'tab'      => $aisle_album_tab,
+                                            'paged'    => $aisle_album_page,
                                             'action'   => $aisle_album_action,
                                             'photo_id' => $aisle_album_item->id,
                                         ), admin_url('admin.php'));
@@ -193,6 +222,9 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
                         <?php endforeach; ?>
                     </tbody>
                 </table>
+                <div class="tablenav bottom">
+                    <div class="tablenav-pages"><?php echo wp_kses_post($aisle_album_links); ?></div>
+                </div>
             </form>
         <?php endif; ?>
     </div>
