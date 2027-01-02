@@ -75,10 +75,11 @@ jQuery(function($) {
         selectAll.prop('checked', false);
     }
 
-    function buildRedirectUrl(tab, action, totals) {
+    function buildRedirectUrl(tab, page, action, totals) {
         const base = text && text.adminPageUrl ? text.adminPageUrl : window.location.href;
         const url = new URL(base, window.location.origin);
         url.searchParams.set('tab', tab);
+        url.searchParams.set('paged', String(page || '1'));
         url.searchParams.set('result', action);
         url.searchParams.set('count', String(totals.count));
         url.searchParams.set('failed', String(totals.failed));
@@ -116,7 +117,7 @@ jQuery(function($) {
         function sendNextChunk() {
             if (batch.remaining.length === 0) {
                 isRunning = false;
-                window.location.assign(buildRedirectUrl(batch.tab, batch.action, batch.totals));
+                window.location.assign(buildRedirectUrl(batch.tab, batch.page, batch.action, batch.totals));
                 return;
             }
 
@@ -189,7 +190,7 @@ jQuery(function($) {
 
     reloadButton.on('click', function() {
         if (activeBatch && activeBatch.processed > 0) {
-            window.location.assign(buildRedirectUrl(activeBatch.tab, activeBatch.action, activeBatch.totals));
+            window.location.assign(buildRedirectUrl(activeBatch.tab, activeBatch.page, activeBatch.action, activeBatch.totals));
         } else {
             window.location.reload();
         }
@@ -227,11 +228,23 @@ jQuery(function($) {
         runBatch({
             action: action,
             tab: form.find('input[name="current_tab"]').val() || 'pending',
+            page: form.find('input[name="current_page"]').val() || '1',
             nonce: form.find('input[name="bulk_nonce"]').val() || '',
             total: ids.length,
             processed: 0,
             totals: { count: 0, failed: 0, exposed: 0 },
             remaining: ids,
         });
+    });
+
+    // Load the picture of a video only when it comes into view, to save data.
+    const videos = new IntersectionObserver((entries) => {
+        entries.filter((entry) => entry.isIntersecting).forEach((entry) => {
+            entry.target.src = entry.target.dataset.src;
+            videos.unobserve(entry.target);
+        });
+    }, { rootMargin: '200px' });
+    $('.wpu-video-preview video').each(function() {
+        videos.observe(this);
     });
 });
