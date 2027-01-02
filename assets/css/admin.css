@@ -75,7 +75,8 @@
 
 .wpu-thumbnail-preview {
     cursor: pointer;
-    display: block;
+    display: inline-block;
+    max-width: 100%;
     transition: opacity 0.3s ease;
 }
 
@@ -83,6 +84,7 @@
 .wpu-video-preview video {
     display: block;
     width: 100px;
+    max-width: 100%;
     height: 100px;
     object-fit: cover;
 }
@@ -126,8 +128,24 @@
 .wrap .wp-list-table {
     border: 1px solid #e0e0e6;
     border-radius: 8px;
-    overflow: hidden;
+    overflow: visible;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.wrap .wp-list-table thead tr:first-child > :first-child {
+    border-top-left-radius: 7px;
+}
+
+.wrap .wp-list-table thead tr:first-child > :last-child {
+    border-top-right-radius: 7px;
+}
+
+.wrap .wp-list-table tbody tr:last-child > :first-child {
+    border-bottom-left-radius: 7px;
+}
+
+.wrap .wp-list-table tbody tr:last-child > :last-child {
+    border-bottom-right-radius: 7px;
 }
 
 .wrap .wp-list-table thead th,
@@ -207,6 +225,138 @@
 /* Tab bar: a touch more breathing room */
 .nav-tab-wrapper {
     margin-bottom: 24px;
+}
+
+@media screen and (min-width: 783px) {
+    .wrap .wp-list-table .column-media {
+        width: 124px;
+    }
+
+    .wrap .wp-list-table .column-type {
+        width: 11%;
+    }
+
+    .wrap .wp-list-table .column-uploader {
+        width: 23%;
+    }
+
+    .wrap .wp-list-table .column-date {
+        width: 16%;
+    }
+
+    .wrap .wp-list-table .column-status {
+        width: 13%;
+    }
+
+    .wrap .wp-list-table .column-actions {
+        width: 21%;
+    }
+}
+
+@media screen and (max-width: 782px) {
+    .tablenav.top .bulkactions {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        float: none;
+    }
+
+    .tablenav.top .bulkactions select {
+        flex: 1 1 180px;
+        max-width: 100%;
+        min-height: 40px;
+        margin-right: 0;
+    }
+
+    .tablenav.top .bulkactions .button.action {
+        min-height: 40px;
+        padding: 0 14px;
+    }
+
+    .wrap .wp-list-table .check-column {
+        width: 38px;
+    }
+
+    .wrap .wp-list-table thead th.column-primary {
+        border-top-right-radius: 7px;
+    }
+
+    .wrap .wp-list-table td.column-primary {
+        position: relative;
+        min-height: 48px;
+        padding-right: 56px;
+        box-sizing: border-box;
+    }
+
+    .wrap .wp-list-table .toggle-row {
+        top: 50%;
+        right: 6px;
+        width: 44px;
+        height: 44px;
+        transform: translateY(-50%);
+    }
+
+    .wrap .wp-list-table .toggle-row::before {
+        top: 50%;
+        left: 50%;
+        padding: 0;
+        transform: translate(-50%, -50%);
+    }
+
+    .wrap .wp-list-table .wpu-thumbnail-preview img {
+        width: 64px;
+        height: 64px;
+    }
+
+    .wrap .wp-list-table .wpu-video-preview {
+        max-width: 100%;
+    }
+
+    .wrap .wp-list-table .wpu-video-preview video {
+        width: 160px;
+        max-width: 100%;
+        height: 90px;
+    }
+
+    .wrap .wp-list-table tr:not(.inline-edit-row):not(.no-items) td.column-primary ~ td:not(.check-column) {
+        padding: 10px 12px 10px 36%;
+        border-top: 1px solid #f0f0f4;
+    }
+
+    .wrap .wp-list-table tr:not(.inline-edit-row):not(.no-items) td:not(.column-primary)::before {
+        top: 10px;
+        left: 12px;
+        width: 32%;
+        color: #50575e;
+        font-weight: 500;
+    }
+
+    .wrap .wp-list-table .column-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .wrap .wp-list-table tr:not(.is-expanded) .column-actions {
+        display: none;
+    }
+
+    .wrap .wp-list-table tr.is-expanded .column-actions {
+        display: flex !important;
+    }
+
+    .wrap .wp-list-table .column-actions .button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 40px;
+        padding: 0 16px;
+        margin: 0;
+        line-height: 1.2;
+        white-space: nowrap;
+    }
 }
 
 /* Settings screen */
