@@ -4,7 +4,6 @@ jQuery(document).ready(function($) {
     const messagesDiv = $('#upload-messages');
     const fileInput = $('#photo_upload');
     const dragDropArea = $('.drag-drop-area');
-    const dragDropMessage = $('.drag-drop-message');
     const limits = window.aisleAlbum;
     const buttonText = submitButton.text();
 
@@ -63,22 +62,19 @@ jQuery(document).ready(function($) {
         
         $('.selected-files').remove();
         if (fileList) {
-            dragDropMessage.hide();
-            dragDropArea.append(`
+            dragDropArea.after(`
                 <div class="selected-files">
                     ${fileList}
                     <button type="button" class="clear-files">Clear Selection</button>
                 </div>
             `);
-        } else {
-            dragDropMessage.show();
         }
 
         // Add clear button functionality
         $('.clear-files').on('click', function() {
             fileInput.val('').trigger('focus');
             $('.selected-files').remove();
-            dragDropMessage.show();
+            fileInput.trigger('focus');
         });
     }
 
