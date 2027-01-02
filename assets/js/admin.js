@@ -42,4 +42,15 @@ jQuery(function($) {
             e.preventDefault();
         }
     });
+
+    // Load the picture of a video only when it comes into view, to save data.
+    const videos = new IntersectionObserver((entries) => {
+        entries.filter((entry) => entry.isIntersecting).forEach((entry) => {
+            entry.target.src = entry.target.dataset.src;
+            videos.unobserve(entry.target);
+        });
+    }, { rootMargin: '200px' });
+    $('.wpu-video-preview video').each(function() {
+        videos.observe(this);
+    });
 });
