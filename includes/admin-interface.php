@@ -190,7 +190,7 @@ remove_filter('paginate_links', $aisle_album_clean_link);
     </div>
 </div>
 
-<div id="wpu-photo-modal" class="wpu-modal" role="dialog" aria-modal="true" aria-label="<?php esc_attr_e('Full size photo', 'aisle-album'); ?>">
+<dialog id="wpu-photo-modal" class="wpu-modal" aria-label="<?php esc_attr_e('Full size photo', 'aisle-album'); ?>">
     <button type="button" class="wpu-modal-close" aria-label="<?php esc_attr_e('Close', 'aisle-album'); ?>">&times;</button>
     <img id="wpu-modal-image" class="wpu-modal-content" alt="">
-</div>
+</dialog>
