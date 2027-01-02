@@ -20,6 +20,7 @@ class Aisle_Album_Gallery {
         add_action('init', array($this, 'register_block'));
         add_action('enqueue_block_editor_assets', array($this, 'add_editor_data'));
         add_action('wp_enqueue_scripts', array($this, 'enqueue_early'));
+        add_filter('wp_get_attachment_image_src', array($this, 'leave_out_unapproved'), 10, 2);
     }
 
     /**
@@ -263,7 +264,7 @@ class Aisle_Album_Gallery {
                  data-caption="<?php echo esc_attr($attributes['showUploaderInfo'] ? $caption : ''); ?>"
                  data-filename="<?php echo esc_attr($item->filename ?? ''); ?>">
                 <div class="video-thumbnail">
-                    <video src="<?php echo esc_url($url); ?>#t=0.1" preload="metadata" muted playsinline tabindex="-1"></video>
+                    <video data-src="<?php echo esc_url($url); ?>#t=0.1" preload="metadata" muted playsinline tabindex="-1"></video>
                     <div class="video-overlay">
                         <div class="play-button">
                             <i class="dashicons dashicons-controls-play" aria-hidden="true"></i>
@@ -350,17 +351,31 @@ class Aisle_Album_Gallery {
         list($field, $direction) = array_pad(explode('_', $sort_by), 2, 'desc');
         $column = $columns[$field] ?? 'date_uploaded';
         $sign   = $direction === 'asc' ? 1 : -1;
-        usort($items, function ($a, $b) use ($column, $sign) {
-            $order = strnatcasecmp($a->$column, $b->$column);
+        foreach ($items as $item) {
+            // So that Élodie comes before Zoe, and анна before Борис.
+            $item->sort_key = remove_accents($item->$column);
+            $item->sort_key = function_exists('mb_strtolower') ? mb_strtolower($item->sort_key, 'UTF-8') : strtolower($item->sort_key);
+        }
+        usort($items, function ($a, $b) use ($sign) {
+            $order = strnatcmp($a->sort_key, $b->sort_key);
             return $sign * ($order ? $order : $a->id - $b->id);
         });
 
         // Load all attachments in one query instead of one per item.
         _prime_post_caches(array_map('intval', wp_list_pluck($items, 'image_id')), false, true);
 
-        // An item that is being rejected right now already has its new, private address.
+        // An item that is being rejected right now already has its new, private address. The
+        // media may be gone if it was deleted while this plugin was not active.
         return array_filter($items, function ($item) {
-            return !get_post_meta($item->image_id, Aisle_Album_Media::UNAPPROVED, true);
+            return get_post($item->image_id) && !get_post_meta($item->image_id, Aisle_Album_Media::UNAPPROVED, true);
         });
+    }
+
+    /**
+     * Keep the address of a rejected photo off the site's pages, for example where it was
+     * chosen as the featured image of a post before. In the dashboard, moderators need it.
+     */
+    public function leave_out_unapproved($image, $attachment_id) {
+        return !is_admin() && get_post_meta($attachment_id, Aisle_Album_Media::UNAPPROVED, true) ? false : $image;
     }
 }
