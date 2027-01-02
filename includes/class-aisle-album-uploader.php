@@ -158,8 +158,8 @@ class Aisle_Album_Form {
                                     /* translators: 1: list of file extensions, 2: photo size limit such as "20 MB", 3: video size limit, 4: number of files */
                                     __('Accepted formats: %1$s (Photos: max %2$s, Videos: max %3$s, %4$d files max)', 'aisle-album'),
                                     implode(', ', $extensions),
-                                    size_format($max_photo),
-                                    size_format($max_video),
+                                    self::format_size($max_photo),
+                                    self::format_size($max_video),
                                     $this->get_max_files($settings)
                                 ));
                             ?></p>
@@ -363,7 +363,7 @@ class Aisle_Album_Form {
                 /* translators: 1: file name, 2: size such as "20 MB" */
                 __('%1$s: this file is too large. The limit is %2$s.', 'aisle-album'),
                 $name,
-                size_format($max_size)
+                self::format_size($max_size)
             ));
         }
 
@@ -761,7 +761,40 @@ class Aisle_Album_Form {
      */
     private function get_max_file_size($settings, $kind) {
         $megabytes = $kind === 'video' ? ($settings['video_max_size'] ?? 500) : ($settings['max_file_size'] ?? 200);
-        return (int) min(max(1, absint($megabytes)) * MB_IN_BYTES, wp_max_upload_size());
+        return (int) min(max(1, absint($megabytes)) * MB_IN_BYTES, self::get_server_limit());
+    }
+
+    /**
+     * Largest file the server accepts, in bytes; PHP_INT_MAX if it sets no limit.
+     *
+     * wp_max_upload_size() is not enough: it takes 0 or -1, which mean "no limit" in PHP's
+     * settings, for the lowest limit of all, and other plugins may raise its result.
+     */
+    public static function get_server_limit() {
+        $settings = array_map('wp_convert_hr_to_bytes', array(ini_get('upload_max_filesize'), ini_get('post_max_size')));
+        $limits   = array_filter($settings, function ($bytes) {
+            return $bytes > 0;
+        });
+        $limit     = $limits ? min($limits) : PHP_INT_MAX;
+        $wordpress = wp_max_upload_size();
+
+        // If both settings are limits, 0 is meant: the site has used up its space on a network.
+        return $wordpress > 0 || count($limits) === count($settings) ? min($limit, $wordpress) : $limit;
+    }
+
+    /**
+     * Write a size with the decimals it needs: "200 MB", but "1.46 GB" and not "1 GB".
+     */
+    public static function format_size($bytes) {
+        $value = $bytes;
+        while ($value >= KB_IN_BYTES) {
+            $value /= KB_IN_BYTES;
+        }
+        $decimals = 0;
+        while ($decimals < 2 && round($value, $decimals) !== round($value, 2)) {
+            $decimals++;
+        }
+        return size_format($bytes, $decimals);
     }
 
     /**
@@ -772,7 +805,7 @@ class Aisle_Album_Form {
     private function get_allowed_extensions($settings) {
         $extensions = !empty($settings['allowed_types']) && is_array($settings['allowed_types'])
             ? $settings['allowed_types']
-            : array('jpg', 'jpeg', 'png');
+            : array_keys(self::MIME_TYPES);
         $extensions = array_values(array_intersect($extensions, array_keys(self::MIME_TYPES)));
 
         return Aisle_Album_Media::can_convert_heic() ? $extensions : array_values(array_diff($extensions, array('heic', 'heif')));

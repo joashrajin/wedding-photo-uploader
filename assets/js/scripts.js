@@ -33,6 +33,10 @@ jQuery(document).ready(function($) {
         $(this).removeClass('dragging');
         
         const files = e.originalEvent.dataTransfer.files;
+        // Not while an upload runs, and not for text or links, which would clear the list.
+        if (fileInput.prop('disabled') || files.length === 0) {
+            return;
+        }
         fileInput[0].files = files;
         updateFileList(files);
     });
@@ -72,10 +76,29 @@ jQuery(document).ready(function($) {
 
         // Add clear button functionality
         $('.clear-files').on('click', function() {
-            fileInput.val('');
+            fileInput.val('').trigger('focus');
             $('.selected-files').remove();
             dragDropMessage.show();
         });
+    }
+
+    // Select only these files. Older browsers cannot do that and select none.
+    function selectFiles(files) {
+        fileInput.val('');
+        try {
+            const list = new DataTransfer();
+            files.forEach(file => list.items.add(file));
+            fileInput[0].files = list.files;
+        } catch (error) {
+            // The message names the files, so the guest can choose them again.
+        }
+        updateFileList(fileInput[0].files);
+    }
+
+    // Files chosen or removed during an upload would be lost when it ends.
+    function lockFiles(locked) {
+        fileInput.prop('disabled', locked);
+        $('.clear-files').prop('disabled', locked);
     }
 
     function formatFileSize(bytes) {
@@ -99,8 +122,8 @@ jQuery(document).ready(function($) {
     // Create progress bar HTML
     function createProgressBar() {
         return `
-            <div class="wpu-progress-container">
-                <div class="wpu-progress-bar">
+            <div class="wpu-progress-container" aria-live="off">
+                <div class="wpu-progress-bar" role="progressbar" aria-labelledby="submit-photos" aria-valuemin="0" aria-valuemax="100">
                     <div class="wpu-progress-fill" style="width: 0%"></div>
                 </div>
                 <div class="wpu-progress-text">
@@ -117,6 +140,7 @@ jQuery(document).ready(function($) {
     // Update progress bar
     function updateProgress(percent, status, currentFile = '') {
         $('.wpu-progress-fill').css('width', percent + '%');
+        $('.wpu-progress-bar').attr('aria-valuenow', Math.round(percent));
         $('.wpu-progress-percent').text(Math.round(percent) + '%');
         $('.wpu-progress-status').text(status);
         if (currentFile) {
@@ -164,15 +188,18 @@ jQuery(document).ready(function($) {
                             const data = response.data || {};
                             const problem = new Error(data.message || 'Upload failed');
                             problem.stop = Boolean(data.stop);
+                            problem.refused = true;
                             reject(problem);
                         }
                     } catch (error) {
                         reject(new Error('The server sent an unexpected response. Please try again.'));
                     }
                 } else {
-                    reject(new Error(xhr.status === 413
+                    const problem = new Error(xhr.status === 413
                         ? 'This file is larger than the server accepts.'
-                        : `The server could not accept this file (error ${xhr.status}).`));
+                        : `The server could not accept this file (error ${xhr.status}).`);
+                    problem.refused = xhr.status === 413;
+                    reject(problem);
                 }
             });
 
@@ -213,12 +240,14 @@ jQuery(document).ready(function($) {
 
         // Disable form during upload
         submitButton.prop('disabled', true).text('Uploading...');
+        lockFiles(true);
         
         // Show progress bar
         showMessage(createProgressBar(), 'info');
         updateProgress(0, 'Starting upload...', `Preparing ${files.length} file${files.length > 1 ? 's' : ''}`);
 
         const failures = [];
+        const unsent = []; // Files that may well arrive if they are sent again.
         let successCount = 0;
 
         try {
@@ -247,7 +276,11 @@ jQuery(document).ready(function($) {
                         // Not about this file: the others would fail in the same way.
                         const left = files.length - i;
                         failures.push(error.message + (files.length > 1 ? ` (${left} file${left > 1 ? 's' : ''} not sent)` : ''));
+                        unsent.push(...files.slice(i));
                         break;
+                    }
+                    if (!error.refused) {
+                        unsent.push(file);
                     }
                     // Server messages already start with the file name.
                     failures.push(error.message.includes(': ') ? error.message : `${file.name}: ${error.message}`);
@@ -261,25 +294,25 @@ jQuery(document).ready(function($) {
 
             let message = '';
             if (successCount > 0) {
+                selectFiles(unsent);
                 message += `<p>Successfully uploaded ${successCount} file${successCount > 1 ? 's' : ''}. Thank you! They will appear in the gallery once approved.</p>`;
             }
             if (failures.length > 0) {
                 // escapeHtml: file names are user-controlled.
                 message += '<p>Some files could not be uploaded:</p>'
                     + `<ul>${failures.map(failure => `<li>${escapeHtml(failure)}</li>`).join('')}</ul>`;
+                if (successCount > 0 && fileInput[0].files.length > 0) {
+                    message += '<p>The files that were not sent are still selected.</p>';
+                }
             }
             showMessage(message, failures.length === 0 ? 'success' : (successCount > 0 ? 'info' : 'error'));
-
-            if (successCount > 0) {
-                fileInput.val('');
-                updateFileList([]);
-            }
 
         } catch (error) {
             showMessage('Upload process failed. Please try again.', 'error');
         } finally {
             // Re-enable button
             submitButton.prop('disabled', false).text(buttonText);
+            lockFiles(false);
         }
     });
 

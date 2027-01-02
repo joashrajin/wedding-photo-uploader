@@ -1,6 +1,6 @@
 {
   "name": "aisle-album",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "WordPress plugin for wedding photo and video uploads with gallery display",
   "scripts": {
     "build": "npm run build:uploader && npm run build:gallery",
