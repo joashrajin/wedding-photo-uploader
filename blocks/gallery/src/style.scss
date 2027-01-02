@@ -220,3 +220,15 @@
         gap: min(var(--gutter, 20px), 12px);
     }
 }
+
+@media (prefers-reduced-motion: reduce) {
+    .wedding-gallery-container .gallery-filters .filter-btn,
+    .wedding-gallery .gallery-item,
+    .wedding-gallery .item-meta {
+        transition: none;
+    }
+
+    .wedding-gallery .gallery-item:hover {
+        transform: none;
+    }
+}

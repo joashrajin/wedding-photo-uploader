@@ -6,12 +6,18 @@
 import { createElement, Fragment } from '@wordpress/element';
 import { registerBlockType } from '@wordpress/blocks';
 import { __ } from '@wordpress/i18n';
-import { useBlockProps, InspectorControls, PanelColorSettings } from '@wordpress/block-editor';
+import {
+    useBlockProps,
+    InspectorControls,
+    PanelColorSettings,
+    ContrastChecker
+} from '@wordpress/block-editor';
 import { 
     PanelBody, 
     RangeControl, 
     ToggleControl, 
-    SelectControl
+    SelectControl,
+    Disabled
 } from '@wordpress/components';
 import './style.scss';
 import './editor.scss';
@@ -118,7 +124,15 @@ registerBlockType('wedding-photo-uploader/gallery', {
                                 label: __('Caption text', 'aisle-album')
                             }
                         ]}
-                    />
+                    >
+                        <ContrastChecker
+                            backgroundColor={backgroundColor}
+                            textColor={textColor}
+                            fallbackBackgroundColor="#000000"
+                            fallbackTextColor="#ffffff"
+                            fontSize={fontSize}
+                        />
+                    </PanelColorSettings>
                     <PanelBody title={__('Style Settings', 'aisle-album')}>
                         <RangeControl
                             label={__('Caption Font Size (px)', 'aisle-album')}
@@ -143,26 +157,32 @@ registerBlockType('wedding-photo-uploader/gallery', {
 
                 <div {...blockProps}>
                     <div className="wedding-gallery-placeholder">
-                        <div className="wedding-gallery-preview" style={{
-                            '--columns': columns,
-                            '--gutter': `${gutter}px`,
-                            '--background-color': backgroundColor,
-                            '--text-color': textColor,
-                            '--font-size': fontSize ? `${fontSize}px` : undefined,
-                            '--border-radius': borderRadius !== undefined ? `${borderRadius}px` : undefined
-                        }}>
-                            {[...Array(columns * 2)].map((_, index) => (
-                                <div key={index} className="gallery-item placeholder">
-                                    <div className="gallery-image"></div>
-                                    {showUploaderInfo && (
-                                        <div className="photo-meta">
-                                            <div className="uploader-name">{__('Guest name', 'aisle-album')}</div>
-                                            <div className="upload-date">{__('Upload date', 'aisle-album')}</div>
-                                        </div>
-                                    )}
-                                </div>
-                            ))}
-                        </div>
+                        <Disabled>
+                            <div
+                                className="wedding-gallery-preview"
+                                aria-hidden="true"
+                                style={{
+                                    '--columns': columns,
+                                    '--gutter': `${gutter}px`,
+                                    '--background-color': backgroundColor,
+                                    '--text-color': textColor,
+                                    '--font-size': fontSize ? `${fontSize}px` : undefined,
+                                    '--border-radius': borderRadius !== undefined ? `${borderRadius}px` : undefined
+                                }}
+                            >
+                                {[...Array(columns * 2)].map((_, index) => (
+                                    <div key={index} className="gallery-item placeholder">
+                                        <div className="gallery-image"></div>
+                                        {showUploaderInfo && (
+                                            <div className="photo-meta">
+                                                <div className="uploader-name">{__('Guest name', 'aisle-album')}</div>
+                                                <div className="upload-date">{__('Upload date', 'aisle-album')}</div>
+                                            </div>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        </Disabled>
                         <p className="wedding-gallery-note">
                             {__('This is a preview. The actual gallery will display approved photos from your wedding guests.', 'aisle-album')}
                         </p>

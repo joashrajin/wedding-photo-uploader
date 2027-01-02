@@ -151,7 +151,7 @@
         transparent
     );
     background-size: 20px 20px;
-    animation: progressStripes 1s linear infinite;
+    animation: progressStripes 1s linear 5;
 }
 
 @keyframes progressStripes {
@@ -402,4 +402,23 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .drag-drop-area,
+    .clear-files,
+    .wpu-progress-fill,
+    .wpu-submit-button,
+    .wedding-photo-uploader .form-group input[type="text"],
+    .wedding-photo-uploader .wpu-submit-button {
+        transition: none;
+    }
+
+    .wpu-progress-fill::after {
+        animation: none;
+    }
+
+    .wedding-photo-uploader .wpu-submit-button:active {
+        transform: none;
+    }
 }

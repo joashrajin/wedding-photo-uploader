@@ -50,7 +50,7 @@
                     height: 100%;
                     background: linear-gradient(45deg, #f3f3f5 25%, #e9e9ed 25%, #e9e9ed 50%, #f3f3f5 50%, #f3f3f5 75%, #e9e9ed 75%, #e9e9ed);
                     background-size: 22px 22px;
-                    animation: move-bg 1s linear infinite;
+                    animation: move-bg 1s linear 5;
                 }
             }
 
@@ -105,5 +105,11 @@
 @media (max-width: 480px) {
     .wedding-gallery-preview {
         grid-template-columns: 1fr !important;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .wedding-gallery-placeholder .wedding-gallery-preview .gallery-item.placeholder .gallery-image {
+        animation: none;
     }
 }
