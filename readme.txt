@@ -4,7 +4,7 @@ Tags: wedding, photo, upload, gallery, video
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.5.0
+Stable tag: 1.5.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -86,6 +86,11 @@ approve them. Until then they are not listed anywhere public or in your Media Li
 their files have names that cannot be guessed. On Apache, the files are also blocked from
 the web. On Nginx, that needs one extra step: see the question about Nginx below.
 
+= What happens to uploads that I reject? =
+
+They are kept privately, so that you can still approve them, and they count towards the upload
+limits. To remove one for good, select it on the **Rejected** tab and choose **Delete**.
+
 = Where are the files stored? =
 
 In the plugin's own folder, `wp-content/uploads/aisle-album/`. Uploads that are not approved
@@ -111,6 +116,10 @@ on its main site, the network's Plugins screen lists the sites that are still mi
 
 Your pages keep working, because the blocks are the same. If you used Aisle Album before and it
 has its own settings already, it keeps those.
+
+Before version 1.4.0, the old plugin left the files of deleted items online, and sometimes those
+of uploads that ended with an error. If you used such a version, look in your Media Library for
+guest photos that you deleted, and delete them there too.
 
 = My site runs on Nginx. Do I need to do anything? =
 
@@ -172,6 +181,25 @@ files that came in after the email.
 4. The settings screen.
 
 == Changelog ==
+
+= 1.5.1 =
+* Photos and videos that fail on a weak connection now stay selected, so guests can send just
+  those again. Before, guests had to find out which ones were missing.
+* Files can no longer be added while an upload runs. Before, they were left out without a message.
+* Fixed: on dark themes, the title and labels of the upload form could not be read.
+* The moderation screen now shows 50 items per page. Before, a bulk action on more than about
+  1,000 items left out the rest without saying so.
+* After you approve or reject one item, you stay on the same tab and page.
+* Unapproved uploads no longer appear in the older media picker that some plugins open.
+* A rejected photo that is also the featured image of a post is no longer shown there.
+* If files of the old plugin could not be moved, the Plugins screen now says so as well.
+* Fixed: on servers without an upload size limit, guests could not upload anything.
+* Fixed: size limits such as 1.5 MB were shown rounded.
+* Fixed: sorting by name now also works for accented and non-Latin letters.
+* The gallery no longer starts to load all its videos at once, which saves guests' mobile data.
+* The gallery shows its filter buttons only when there are both photos and videos.
+* Accessibility: labels on the settings screen, visible keyboard focus on the upload form, and
+  fewer interruptions for screen readers during an upload.
 
 = 1.5.0 =
 * New name: Aisle Album. The plugin was called Wedding Photo Uploader before. It takes over
@@ -265,6 +293,9 @@ files that came in after the email.
   gallery display, email notifications, and upload progress tracking.
 
 == Upgrade Notice ==
+
+= 1.5.1 =
+Guests can send failed files again, and fixes for the moderation screen, size limits and sorting. Safe drop-in update.
 
 = 1.5.0 =
 Uploads are now stored in uploads/aisle-album/. On Nginx, update the rule that blocks unapproved files: see the FAQ.
