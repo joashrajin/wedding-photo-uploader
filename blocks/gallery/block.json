@@ -75,6 +75,10 @@
     "showFilters": {
       "type": "boolean",
       "default": true
+    },
+    "perPage": {
+      "type": "number",
+      "default": 24
     }
   },
   "textdomain": "aisle-album",
