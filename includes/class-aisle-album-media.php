@@ -169,6 +169,13 @@ class Aisle_Album_Media {
     }
 
     /**
+     * Whether a video file uses a web-friendly container that browsers reliably play inline.
+     */
+    public static function is_web_video($path) {
+        return (bool) preg_match('/\.(mp4|webm)$/i', $path);
+    }
+
+    /**
      * Remove camera data from a photo in the private directory. The new version is
      * written next to it, so it is never in a public place before approval.
      *
@@ -208,21 +215,40 @@ class Aisle_Album_Media {
     /**
      * Remove camera data from a photo and every other size of it.
      *
+     * @param int         $id     Attachment ID.
+     * @param string|null $reason Optional failure reason code on error.
      * @return bool Whether all files are now free of it.
      */
-    public static function clean_attachment($id) {
+    public static function clean_attachment($id, &$reason = null) {
         $file = get_attached_file($id, true);
-        if (get_post_meta($id, self::CLEANED, true) || !$file || !self::has_files($id, $file)) {
+        if (get_post_meta($id, self::CLEANED, true)) {
+            return true;
+        }
+        if (!$file) {
+            $reason = 'missing_file';
+            return false;
+        }
+        if (!self::has_files($id, $file)) {
+            if (self::is_private_path($file)) {
+                $reason = 'missing_file';
+                return false;
+            }
             return true;
         }
 
         if (self::is_heic($file)) {
-            if (!self::can_convert_heic() || !file_exists($file)) {
+            if (!file_exists($file)) {
+                $reason = 'missing_file';
+                return false;
+            }
+            if (!self::can_convert_heic()) {
+                $reason = 'unsupported_heic';
                 return false;
             }
             self::create_sizes($id, $file);
             $file = get_attached_file($id, true);
             if (self::is_heic($file)) {
+                $reason = 'corrupt_file';
                 return false;
             }
         }
@@ -244,6 +270,7 @@ class Aisle_Album_Media {
             }
         }
         if ($unknown && !self::replace_sizes($id, $file, $unknown)) {
+            $reason = !wp_is_writable(dirname($file)) ? 'unwritable_dir' : 'corrupt_file';
             return false;
         }
 
@@ -298,6 +325,9 @@ class Aisle_Album_Media {
     }
 
     private static function create_sizes($id, $source) {
+        if (!function_exists('wp_generate_attachment_metadata')) {
+            require_once ABSPATH . 'wp-admin/includes/image.php';
+        }
         update_attached_file($id, $source);
         wp_update_attachment_metadata($id, wp_generate_attachment_metadata($id, $source));
     }
@@ -305,18 +335,20 @@ class Aisle_Album_Media {
     /**
      * Make an approved upload public.
      *
+     * @param int         $id     Attachment ID.
+     * @param string|null $reason Optional failure reason code on error.
      * @return bool
      */
-    public static function publish($id) {
+    public static function publish($id, &$reason = null) {
         if (self::is_public($id)) {
             return true; // Approved before. Moving it again would break its address.
         }
         // Cleaning writes new files, so it is only done in the plugin's own folder.
         if (wp_attachment_is_image($id) && !get_post_meta($id, self::CLEANED, true)
-            && !(self::move($id, true) && self::clean_attachment($id))) {
+            && !(self::move($id, true, $reason) && self::clean_attachment($id, $reason))) {
             return false;
         }
-        return self::make_public($id);
+        return self::make_public($id, $reason);
     }
 
     private static function is_public($id) {
@@ -329,10 +361,12 @@ class Aisle_Album_Media {
     /**
      * Move an upload out of the private directory and make its attachment public.
      *
+     * @param int         $id     Attachment ID.
+     * @param string|null $reason Optional failure reason code on error.
      * @return bool
      */
-    public static function make_public($id) {
-        if (!self::move($id, false)) {
+    public static function make_public($id, &$reason = null) {
+        if (!self::move($id, false, $reason)) {
             return false;
         }
         self::set_status($id, 'inherit');
@@ -378,20 +412,24 @@ class Aisle_Album_Media {
     /**
      * Delete an upload with all its files.
      *
+     * @param int         $id     Attachment ID.
+     * @param string|null $reason Optional failure reason code on error.
      * @return bool False if a folder is not writable, so that a file would stay online. The
      *              upload is then kept, because nothing else would remember the file.
      */
-    public static function delete($id) {
+    public static function delete($id, &$reason = null) {
         $cover = self::get_cover($id);
         self::finish_move($id);
         $paths = self::get_paths($id);
         if (!self::can_delete($paths) || ($cover && !self::can_delete(self::get_paths($cover)))) {
+            $reason = 'unwritable_dir';
             return false;
         }
 
         // WordPress goes first: other plugins may refuse this, and those for translations
         // keep a file for as long as the database lists it.
         if (!wp_delete_attachment($id, true) && get_post($id)) {
+            $reason = 'failed';
             return false;
         }
         // It leaves extra formats to the plugin that made them, which may be gone.
@@ -531,15 +569,29 @@ class Aisle_Album_Media {
     /**
      * Move an attachment's files into the private directory, or out of it.
      *
+     * @param int         $id         Attachment ID.
+     * @param bool        $to_private Whether to move into the private directory.
+     * @param string|null $reason     Optional failure reason code on error.
      * @return bool False if they could not all be moved.
      */
-    private static function move($id, $to_private) {
-        if (!self::finish_move($id)) {
+    private static function move($id, $to_private, &$reason = null) {
+        if (!self::finish_move($id, $reason)) {
             return false;
         }
 
         $file = get_attached_file($id, true);
-        if (!$file || !self::has_files($id, $file)) {
+        if (!$file) {
+            if (!$to_private) {
+                $reason = 'missing_file';
+                return false;
+            }
+            return true;
+        }
+        if (!self::has_files($id, $file)) {
+            if (self::is_private_path($file)) {
+                $reason = 'missing_file';
+                return false;
+            }
             return true; // Some sites keep media on another server.
         }
 
@@ -555,6 +607,7 @@ class Aisle_Album_Media {
             }
             $target = self::get_dir() . '/approved';
             if (!wp_mkdir_p($target)) {
+                $reason = 'unwritable_dir';
                 return false;
             }
         }
@@ -574,7 +627,7 @@ class Aisle_Album_Media {
             'file'  => wp_basename($file),
             'names' => $renamed,
         )));
-        return self::finish_move($id);
+        return self::finish_move($id, $reason);
     }
 
     /**
@@ -584,10 +637,12 @@ class Aisle_Album_Media {
      * sizes. So the database always points at the file, and nothing is copied, put back
      * or deleted.
      *
+     * @param int         $id     Attachment ID.
+     * @param string|null $reason Optional failure reason code on error.
      * @return bool False if a file could not be moved. The plan is then kept to try again,
      *              unless nothing has moved yet or none of the files can be found.
      */
-    private static function finish_move($id) {
+    private static function finish_move($id, &$reason = null) {
         $plan = get_post_meta($id, self::MOVE, true);
         if (!is_array($plan)) {
             return true;
@@ -600,10 +655,16 @@ class Aisle_Album_Media {
             $old += (int) file_exists($plan['from'] . '/' . $old_name);
             $new += (int) file_exists($plan['to'] . '/' . $new_name);
         }
-        if ((!$old && !$new) || !self::move_file($plan, $plan['file'])) {
+        if (!$old && !$new) {
+            delete_post_meta($id, self::MOVE);
+            $reason = 'missing_file';
+            return false;
+        }
+        if (!self::move_file($plan, $plan['file'])) {
             if (!$new) {
                 delete_post_meta($id, self::MOVE);
             }
+            $reason = 'unwritable_dir';
             return false;
         }
 
@@ -620,6 +681,8 @@ class Aisle_Album_Media {
         }
         if ($complete) {
             delete_post_meta($id, self::MOVE);
+        } else {
+            $reason = 'unwritable_dir';
         }
         return $complete;
     }
@@ -704,10 +767,19 @@ class Aisle_Album_Media {
     /**
      * Send an upload to the browser. Used for media the web server will not serve.
      * The caller must check permissions.
+     *
+     * @param int    $id        Attachment ID.
+     * @param bool   $thumbnail Whether to send the thumbnail size when available.
+     * @param bool   $download  Whether to force a file download instead of inline preview.
+     * @param string $filename  Optional original filename for Content-Disposition on download.
      */
-    public static function send($id, $thumbnail) {
+    public static function send($id, $thumbnail, $download = false, $filename = '') {
         $path = get_attached_file($id, true);
-        if ($path && $thumbnail) {
+        if (!$download && $path && self::is_heic($path) && self::is_private_path($path) && is_file($path) && self::can_convert_heic()) {
+            self::clean_attachment($id);
+            $path = get_attached_file($id, true);
+        }
+        if ($path && $thumbnail && !$download) {
             $metadata = wp_get_attachment_metadata($id, true);
             $small    = dirname($path) . '/' . wp_basename($metadata['sizes']['thumbnail']['file'] ?? '');
             $path     = is_file($small) ? $small : $path;
@@ -750,6 +822,13 @@ class Aisle_Album_Media {
         header('Content-Length: ' . ($end - $start + 1));
         header('Accept-Ranges: bytes');
         header('X-Content-Type-Options: nosniff');
+        if ($download) {
+            $download_name = sanitize_file_name($filename ? $filename : wp_basename($path));
+            if ($download_name === '') {
+                $download_name = wp_basename($path);
+            }
+            header('Content-Disposition: attachment; filename="' . str_replace('"', '', $download_name) . '"');
+        }
 
         fseek($handle, $start);
         for ($left = $end - $start + 1; $left > 0 && !feof($handle) && !connection_aborted(); $left -= MB_IN_BYTES) {
