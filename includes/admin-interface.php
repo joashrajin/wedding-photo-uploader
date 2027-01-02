@@ -13,9 +13,21 @@ if (!defined('ABSPATH')) {
 global $wpdb;
 
 $aisle_album_tabs = array(
-    'pending'  => array('label' => __('Pending', 'aisle-album'), 'empty' => __('Nothing is waiting for review.', 'aisle-album')),
-    'approved' => array('label' => __('Approved', 'aisle-album'), 'empty' => __('No approved media.', 'aisle-album')),
-    'rejected' => array('label' => __('Rejected', 'aisle-album'), 'empty' => __('No rejected media.', 'aisle-album')),
+    'pending'  => array(
+        'label'   => __('Pending', 'aisle-album'),
+        'caption' => __('Pending media items', 'aisle-album'),
+        'empty'   => __('Nothing is waiting for review.', 'aisle-album'),
+    ),
+    'approved' => array(
+        'label'   => __('Approved', 'aisle-album'),
+        'caption' => __('Approved media items', 'aisle-album'),
+        'empty'   => __('No approved media.', 'aisle-album'),
+    ),
+    'rejected' => array(
+        'label'   => __('Rejected', 'aisle-album'),
+        'caption' => __('Rejected media items', 'aisle-album'),
+        'empty'   => __('No rejected media.', 'aisle-album'),
+    ),
 );
 
 // phpcs:disable WordPress.Security.NonceVerification.Recommended -- Only chooses which tab and page to show.
@@ -61,10 +73,10 @@ remove_filter('paginate_links', $aisle_album_clean_link);
 
     <?php $this->render_result_notice(); ?>
 
-    <nav class="nav-tab-wrapper">
+    <nav class="nav-tab-wrapper" aria-label="<?php esc_attr_e('Moderation status', 'aisle-album'); ?>">
         <?php foreach ($aisle_album_tabs as $aisle_album_key => $aisle_album_info): ?>
             <a href="<?php echo esc_url(admin_url('admin.php?page=aisle-album&tab=' . $aisle_album_key)); ?>"
-               class="nav-tab <?php echo $aisle_album_tab === $aisle_album_key ? 'nav-tab-active' : ''; ?>">
+               class="nav-tab <?php echo $aisle_album_tab === $aisle_album_key ? 'nav-tab-active' : ''; ?>"<?php echo $aisle_album_tab === $aisle_album_key ? ' aria-current="page"' : ''; ?>>
                 <?php echo esc_html($aisle_album_info['label']); ?>
                 <span class="count">(<?php echo absint($aisle_album_counts[$aisle_album_key]->total ?? 0); ?>)</span>
             </a>
@@ -102,18 +114,19 @@ remove_filter('paginate_links', $aisle_album_clean_link);
                 </div>
 
                 <table class="wp-list-table widefat fixed striped">
+                    <caption class="screen-reader-text"><?php echo esc_html($aisle_album_tabs[$aisle_album_tab]['caption']); ?></caption>
                     <thead>
                         <tr>
                             <td class="manage-column column-cb check-column">
                                 <label class="screen-reader-text" for="cb-select-all-1"><?php esc_html_e('Select all', 'aisle-album'); ?></label>
                                 <input type="checkbox" id="cb-select-all-1">
                             </td>
-                            <th><?php esc_html_e('Media', 'aisle-album'); ?></th>
-                            <th><?php esc_html_e('Type', 'aisle-album'); ?></th>
-                            <th><?php esc_html_e('Uploader', 'aisle-album'); ?></th>
-                            <th><?php esc_html_e('Upload Date', 'aisle-album'); ?></th>
-                            <th><?php esc_html_e('Status', 'aisle-album'); ?></th>
-                            <th><?php esc_html_e('Actions', 'aisle-album'); ?></th>
+                            <th scope="col"><?php esc_html_e('Media', 'aisle-album'); ?></th>
+                            <th scope="col"><?php esc_html_e('Type', 'aisle-album'); ?></th>
+                            <th scope="col"><?php esc_html_e('Uploader', 'aisle-album'); ?></th>
+                            <th scope="col"><?php esc_html_e('Upload Date', 'aisle-album'); ?></th>
+                            <th scope="col"><?php esc_html_e('Status', 'aisle-album'); ?></th>
+                            <th scope="col"><?php esc_html_e('Actions', 'aisle-album'); ?></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -121,11 +134,32 @@ remove_filter('paginate_links', $aisle_album_clean_link);
                         foreach ($aisle_album_items as $aisle_album_item):
                             $aisle_album_is_video = $aisle_album_item->file_type === 'video';
                             $aisle_album_url      = $this->get_media_url($aisle_album_item);
+                            $aisle_album_filename = trim((string) ($aisle_album_item->filename ?? ''));
+                            $aisle_album_uploader = trim((string) ($aisle_album_item->uploader_name ?? ''));
+                            /* translators: %d: Upload item ID */
+                            $aisle_album_item_fallback = sprintf(__('item #%d', 'aisle-album'), absint($aisle_album_item->id));
+                            $aisle_album_select_target = $aisle_album_filename !== ''
+                                ? $aisle_album_filename
+                                : ($aisle_album_uploader !== '' ? $aisle_album_uploader : $aisle_album_item_fallback);
+                            if ($aisle_album_filename !== '' && $aisle_album_uploader !== '') {
+                                /* translators: 1: Filename, 2: Uploader's name */
+                                $aisle_album_action_context = sprintf(__('%1$s by %2$s', 'aisle-album'), $aisle_album_filename, $aisle_album_uploader);
+                            } elseif ($aisle_album_filename !== '') {
+                                $aisle_album_action_context = $aisle_album_filename;
+                            } elseif ($aisle_album_uploader !== '') {
+                                /* translators: %s: Uploader's name */
+                                $aisle_album_action_context = sprintf(__('upload by %s', 'aisle-album'), $aisle_album_uploader);
+                            } else {
+                                $aisle_album_action_context = $aisle_album_item_fallback;
+                            }
                             ?>
                             <tr>
                                 <th scope="row" class="check-column">
                                     <input type="checkbox" name="photo_ids[]" value="<?php echo esc_attr($aisle_album_item->id); ?>"
-                                           aria-label="<?php echo esc_attr($aisle_album_item->filename); ?>">
+                                           aria-label="<?php
+                                                /* translators: %s: Filename, uploader name, or item ID */
+                                                echo esc_attr(sprintf(__('Select %s', 'aisle-album'), $aisle_album_select_target));
+                                                ?>">
                                 </th>
                                 <td>
                                     <?php if ($aisle_album_url && $aisle_album_is_video): ?>
@@ -175,6 +209,7 @@ remove_filter('paginate_links', $aisle_album_clean_link);
                                         <a href="<?php echo esc_url(wp_nonce_url($aisle_album_link, 'aisle_album_item')); ?>"
                                            class="button <?php echo $aisle_album_action === 'approve' ? 'button-primary' : 'button-secondary'; ?>">
                                             <?php echo esc_html($aisle_album_label); ?>
+                                            <span class="screen-reader-text"><?php echo esc_html($aisle_album_action_context); ?></span>
                                         </a>
                                     <?php endforeach; ?>
                                 </td>
