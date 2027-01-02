@@ -53,9 +53,6 @@ contact any outside service. It suggests text for your privacy policy under **Se
 The readable source of the blocks is included in `blocks/*/src`, and the full
 project with its build tools is at https://github.com/joashrajin/wedding-photo-uploader
 
-Bundled library: SimpleLightbox 2.14.3 by Andre Rinas (MIT licence),
-https://github.com/andreknieriem/simplelightbox
-
 == Installation ==
 
 1. Upload the plugin zip via **Plugins → Add New → Upload Plugin**, or copy the

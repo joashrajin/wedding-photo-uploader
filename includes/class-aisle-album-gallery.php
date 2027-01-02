@@ -27,11 +27,23 @@ class Aisle_Album_Gallery {
      * Register the gallery block and its front-end assets.
      */
     public function register_block() {
-        // Bundled locally: https://github.com/andreknieriem/simplelightbox
-        wp_register_style('aisle-album-lightbox', AISLE_ALBUM_URL . 'assets/css/simple-lightbox.min.css', array(), '2.14.3');
-        wp_register_script('aisle-album-lightbox', AISLE_ALBUM_URL . 'assets/js/simple-lightbox.min.js', array(), '2.14.3', true);
+        wp_register_script('aisle-album-gallery-view', AISLE_ALBUM_URL . 'assets/js/gallery.js', array('jquery'), AISLE_ALBUM_VERSION, true);
 
-        wp_register_script('aisle-album-gallery-view', AISLE_ALBUM_URL . 'assets/js/gallery.js', array('jquery', 'aisle-album-lightbox'), AISLE_ALBUM_VERSION, true);
+        wp_localize_script(
+            'aisle-album-gallery-view',
+            'aisleAlbumGalleryView',
+            array(
+                'dialogLabel'          => __('Media viewer', 'aisle-album'),
+                'close'                => __('Close', 'aisle-album'),
+                'previous'             => __('Previous item', 'aisle-album'),
+                'next'                 => __('Next item', 'aisle-album'),
+                'download'             => __('Download', 'aisle-album'),
+                /* translators: 1: current item number, 2: total items */
+                'position'             => __('%1$d of %2$d', 'aisle-album'),
+                /* translators: 1: current item number, 2: total items */
+                'positionAnnouncement' => __('Item %1$d of %2$d', 'aisle-album'),
+            )
+        );
 
         register_block_type(AISLE_ALBUM_DIR . 'blocks/gallery', array(
             'render_callback' => array($this, 'render_block'),
@@ -67,7 +79,6 @@ class Aisle_Album_Gallery {
 
     private function enqueue_styles() {
         wp_enqueue_style('dashicons');
-        wp_enqueue_style('aisle-album-lightbox');
         // The block's own stylesheet; WordPress adds it by itself in most places.
         wp_enqueue_style(self::STYLE);
     }
@@ -80,12 +91,6 @@ class Aisle_Album_Gallery {
         $items      = $this->get_items($attributes['filterType'], $attributes['sortBy']);
 
         $this->enqueue_styles();
-
-        if (!$items) {
-            return '<p class="no-items wedding-gallery-empty">' . esc_html__('No approved items yet.', 'aisle-album') . '</p>';
-        }
-
-        wp_enqueue_script('aisle-album-gallery-view');
 
         $styles = array(
             '--columns: ' . $attributes['columns'],
@@ -110,36 +115,109 @@ class Aisle_Album_Gallery {
             'style' => implode('; ', $styles) . ';',
         ));
 
+        $renderable  = array();
+        $photo_count = 0;
+        $video_count = 0;
+
+        foreach ($items as $item) {
+            if ($item->file_type === 'video') {
+                $url = wp_get_attachment_url($item->image_id);
+                if (!$url) {
+                    continue;
+                }
+                $renderable[] = array(
+                    'type' => 'video',
+                    'item' => $item,
+                    'url'  => $url,
+                );
+                $video_count++;
+            } else {
+                $image = wp_get_attachment_image_src($item->image_id, $attributes['imageSize']);
+                $full  = wp_get_attachment_image_src($item->image_id, 'full');
+                if (!$image || !$full) {
+                    continue;
+                }
+                $renderable[] = array(
+                    'type'  => 'photo',
+                    'item'  => $item,
+                    'image' => $image,
+                    'full'  => $full,
+                );
+                $photo_count++;
+            }
+        }
+
+        $total_count = $photo_count + $video_count;
+
+        if ($total_count === 0) {
+            ob_start();
+            ?>
+            <div <?php echo $wrapper; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Core escapes these attributes. ?>>
+                <div class="no-items wedding-gallery-empty">
+                    <p><?php esc_html_e('No wedding memories have been shared yet. Check back soon!', 'aisle-album'); ?></p>
+                </div>
+            </div>
+            <?php
+            return ob_get_clean();
+        }
+
+        wp_enqueue_script('aisle-album-gallery-view');
+
+        $show_filters = $attributes['showFilters']
+            && $attributes['filterType'] === 'both'
+            && $photo_count > 0
+            && $video_count > 0;
+
         ob_start();
         ?>
         <div <?php echo $wrapper; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Core escapes these attributes. ?>>
-            <?php if ($attributes['showFilters'] && count(array_unique(wp_list_pluck($items, 'file_type'))) > 1): ?>
+            <?php if ($show_filters): ?>
                 <div class="gallery-filters">
-                    <button type="button" class="filter-btn active" data-filter="all" aria-pressed="true"><?php esc_html_e('All', 'aisle-album'); ?></button>
-                    <button type="button" class="filter-btn" data-filter="photo" aria-pressed="false"><?php esc_html_e('Photos', 'aisle-album'); ?></button>
-                    <button type="button" class="filter-btn" data-filter="video" aria-pressed="false"><?php esc_html_e('Videos', 'aisle-album'); ?></button>
+                    <button type="button" class="filter-btn active" data-filter="all" aria-pressed="true"><?php
+                        /* translators: %d: Total number of gallery items */
+                        echo esc_html(sprintf(__('All (%d)', 'aisle-album'), $total_count));
+                    ?></button>
+                    <button type="button" class="filter-btn" data-filter="photo" aria-pressed="false"><?php
+                        /* translators: %d: Number of photos */
+                        echo esc_html(sprintf(__('Photos (%d)', 'aisle-album'), $photo_count));
+                    ?></button>
+                    <button type="button" class="filter-btn" data-filter="video" aria-pressed="false"><?php
+                        /* translators: %d: Number of videos */
+                        echo esc_html(sprintf(__('Videos (%d)', 'aisle-album'), $video_count));
+                    ?></button>
                 </div>
             <?php endif; ?>
 
             <div class="wedding-gallery columns-<?php echo esc_attr($attributes['columns']); ?>">
                 <?php
-                foreach ($items as $item) {
-                    if ($item->file_type === 'video') {
-                        $this->render_video($item, $attributes);
+                foreach ($renderable as $entry) {
+                    if ($entry['type'] === 'video') {
+                        $this->render_video($entry['item'], $attributes, $entry['url']);
                     } else {
-                        $this->render_photo($item, $attributes);
+                        $this->render_photo($entry['item'], $attributes, $entry['image'], $entry['full']);
                     }
                 }
                 ?>
             </div>
+
+            <?php if ($show_filters): ?>
+                <div class="wedding-gallery-empty wedding-gallery-filter-empty" role="status" hidden>
+                    <p><?php esc_html_e('No items match this filter.', 'aisle-album'); ?></p>
+                    <button type="button" class="gallery-filter-reset"><?php esc_html_e('Show all', 'aisle-album'); ?></button>
+                </div>
+            <?php endif; ?>
         </div>
         <?php
         return ob_get_clean();
     }
 
-    private function render_photo($item, $attributes) {
-        $image = wp_get_attachment_image_src($item->image_id, $attributes['imageSize']);
-        $full  = wp_get_attachment_image_src($item->image_id, 'full');
+    private function render_photo($item, $attributes, $image = null, $full = null) {
+        if ($image === null) {
+            $image = wp_get_attachment_image_src($item->image_id, $attributes['imageSize']);
+        }
+        if ($full === null) {
+            $full = wp_get_attachment_image_src($item->image_id, 'full');
+        }
         if (!$image || !$full) {
             return;
         }
@@ -152,7 +230,8 @@ class Aisle_Album_Gallery {
         ?>
         <div class="gallery-item photo-item" data-type="photo">
             <a href="<?php echo esc_url($full[0]); ?>" class="gallery-image"
-               data-caption="<?php echo esc_attr($attributes['showUploaderInfo'] ? $caption : ''); ?>">
+               data-caption="<?php echo esc_attr($attributes['showUploaderInfo'] ? $caption : ''); ?>"
+               data-filename="<?php echo esc_attr($item->filename ?? ''); ?>">
                 <img src="<?php echo esc_url($image[0]); ?>"
                      alt="<?php echo esc_attr($caption); ?>"
                      width="<?php echo esc_attr($image[1]); ?>"
@@ -164,8 +243,10 @@ class Aisle_Album_Gallery {
         <?php
     }
 
-    private function render_video($item, $attributes) {
-        $url = wp_get_attachment_url($item->image_id);
+    private function render_video($item, $attributes, $url = null) {
+        if ($url === null) {
+            $url = wp_get_attachment_url($item->image_id);
+        }
         if (!$url) {
             return;
         }
@@ -180,7 +261,8 @@ class Aisle_Album_Gallery {
             <div class="video-container" role="button" tabindex="0"
                  aria-label="<?php echo esc_attr($caption); ?>"
                  data-video-url="<?php echo esc_url($url); ?>"
-                 data-caption="<?php echo esc_attr($attributes['showUploaderInfo'] ? $caption : ''); ?>">
+                 data-caption="<?php echo esc_attr($attributes['showUploaderInfo'] ? $caption : ''); ?>"
+                 data-filename="<?php echo esc_attr($item->filename ?? ''); ?>">
                 <div class="video-thumbnail">
                     <video data-src="<?php echo esc_url($url); ?>#t=0.1" preload="metadata" muted playsinline tabindex="-1"></video>
                     <div class="video-overlay">
