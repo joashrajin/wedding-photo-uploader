@@ -37,6 +37,7 @@ function aisle_album_uninstall_site() {
     }
     $wpdb->suppress_errors($show);
     $wpdb->query("DROP TABLE IF EXISTS {$wpdb->prefix}aisle_album_uploads");
+    $wpdb->query("DROP TABLE IF EXISTS {$wpdb->prefix}aisle_album_rate_limits");
     // phpcs:enable
 }
 

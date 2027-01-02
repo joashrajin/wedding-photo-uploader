@@ -196,6 +196,7 @@ class Aisle_Album_Activator {
         );
 
         self::create_table('aisle_album_uploads');
+        self::create_rate_limits_table();
         Aisle_Album_Media::protect_private_dir();
         $complete = self::take_over($defaults);
         if ($complete) {
@@ -235,6 +236,23 @@ class Aisle_Album_Activator {
             KEY image_id (image_id),
             KEY status (status),
             KEY file_type (file_type)
+        ) $charset_collate;");
+    }
+
+    /**
+     * Create the atomic rate-limit counter table, or update its schema if needed.
+     */
+    public static function create_rate_limits_table() {
+        global $wpdb;
+
+        $charset_collate = $wpdb->get_charset_collate();
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        dbDelta("CREATE TABLE {$wpdb->prefix}aisle_album_rate_limits (
+            bucket_key char(64) NOT NULL,
+            hits int(10) unsigned NOT NULL DEFAULT 0,
+            expires_at bigint(20) unsigned NOT NULL,
+            PRIMARY KEY  (bucket_key),
+            KEY expires_at (expires_at)
         ) $charset_collate;");
     }
 
