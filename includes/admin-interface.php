@@ -121,18 +121,32 @@ remove_filter('paginate_links', $aisle_album_clean_link);
                         foreach ($aisle_album_items as $aisle_album_item):
                             $aisle_album_is_video = $aisle_album_item->file_type === 'video';
                             $aisle_album_url      = $this->get_media_url($aisle_album_item);
+                            $aisle_album_captions = $aisle_album_is_video ? Aisle_Album_Video::get_captions($aisle_album_item->image_id) : null;
+                            $aisle_album_track    = ($aisle_album_captions && $aisle_album_captions['has_captions'])
+                                ? Aisle_Album_Video::get_track_url($aisle_album_item->id, true, $aisle_album_captions['version'])
+                                : '';
                             ?>
-                            <tr>
+                            <tr data-photo-id="<?php echo esc_attr($aisle_album_item->id); ?>">
                                 <th scope="row" class="check-column">
                                     <input type="checkbox" name="photo_ids[]" value="<?php echo esc_attr($aisle_album_item->id); ?>"
                                            aria-label="<?php echo esc_attr($aisle_album_item->filename); ?>">
                                 </th>
                                 <td>
                                     <?php if ($aisle_album_url && $aisle_album_is_video): ?>
-                                        <div class="wpu-video-preview">
-                                            <video data-src="<?php echo esc_url($aisle_album_url); ?>" width="100" height="100" preload="metadata" controls>
-                                                <?php esc_html_e('Your browser does not support the video tag.', 'aisle-album'); ?>
-                                            </video>
+                                        <div class="wpu-video-preview" data-photo-id="<?php echo esc_attr($aisle_album_item->id); ?>">
+                                            <?php
+                                            echo Aisle_Album_Video::render_player(array( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped inside render_player().
+                                                'video_url'   => $aisle_album_url,
+                                                'track_url'   => $aisle_album_track,
+                                                'track_lang'  => $aisle_album_captions['lang'],
+                                                'track_label' => $aisle_album_captions['label'],
+                                                'transcript'  => $aisle_album_captions['transcript'],
+                                                'width'       => 200,
+                                                'height'      => 120,
+                                                'preload'     => 'metadata',
+                                                'lazy'        => true,
+                                            ));
+                                            ?>
                                         </div>
                                     <?php elseif ($aisle_album_url): ?>
                                         <a href="<?php echo esc_url($aisle_album_url); ?>" class="wpu-thumbnail-preview">
@@ -149,6 +163,13 @@ remove_filter('paginate_links', $aisle_album_clean_link);
                                 <td>
                                     <span class="dashicons dashicons-<?php echo $aisle_album_is_video ? 'video-alt3' : 'format-image'; ?>" aria-hidden="true"></span>
                                     <?php echo $aisle_album_is_video ? esc_html__('Video', 'aisle-album') : esc_html__('Photo', 'aisle-album'); ?>
+                                    <?php if ($aisle_album_is_video): ?>
+                                        <div class="wpu-caption-meta">
+                                            <span class="wpu-caption-status <?php echo $aisle_album_captions['has_captions'] ? 'wpu-caption-status--captioned' : 'wpu-caption-status--missing'; ?>">
+                                                <?php echo $aisle_album_captions['has_captions'] ? esc_html__('Captioned', 'aisle-album') : esc_html__('No captions', 'aisle-album'); ?>
+                                            </span>
+                                        </div>
+                                    <?php endif; ?>
                                 </td>
                                 <td><?php echo esc_html($aisle_album_item->uploader_name); ?></td>
                                 <td><?php echo esc_html(mysql2date(get_option('date_format'), $aisle_album_item->date_uploaded)); ?></td>
@@ -158,6 +179,15 @@ remove_filter('paginate_links', $aisle_album_clean_link);
                                     </span>
                                 </td>
                                 <td>
+                                    <?php if ($aisle_album_is_video): ?>
+                                        <button type="button"
+                                                class="button button-secondary wpu-captions-btn"
+                                                data-photo-id="<?php echo esc_attr($aisle_album_item->id); ?>"
+                                                data-filename="<?php echo esc_attr($aisle_album_item->filename); ?>"
+                                                data-uploader="<?php echo esc_attr($aisle_album_item->uploader_name); ?>">
+                                            <?php esc_html_e('Captions', 'aisle-album'); ?>
+                                        </button>
+                                    <?php endif; ?>
                                     <?php
                                     foreach (array('approve' => __('Approve', 'aisle-album'), 'reject' => __('Reject', 'aisle-album')) as $aisle_album_action => $aisle_album_label):
                                         if ($aisle_album_tab === ($aisle_album_action === 'approve' ? 'approved' : 'rejected')
@@ -177,6 +207,18 @@ remove_filter('paginate_links', $aisle_album_clean_link);
                                             <?php echo esc_html($aisle_album_label); ?>
                                         </a>
                                     <?php endforeach; ?>
+                                    <?php if ($aisle_album_is_video && $aisle_album_tab !== 'approved'): ?>
+                                        <p class="wpu-a11y-reminder"<?php echo $aisle_album_captions['has_captions'] ? ' hidden' : ''; ?>>
+                                            <?php
+                                            printf(
+                                                /* translators: 1: WCAG 2.2 SC 1.2.2 link, 2: WCAG Common Failure F8 link */
+                                                esc_html__('Accessibility reminder: Add WebVTT captions covering spoken dialogue and important sound effects before approving (%1$s, %2$s).', 'aisle-album'),
+                                                '<a href="https://www.w3.org/TR/WCAG22/#captions-prerecorded" target="_blank" rel="noopener noreferrer">' . esc_html__('WCAG 2.2 SC 1.2.2', 'aisle-album') . '</a>',
+                                                '<a href="https://www.w3.org/WAI/WCAG22/Techniques/failures/F8" target="_blank" rel="noopener noreferrer">' . esc_html__('Common Failure F8', 'aisle-album') . '</a>'
+                                            );
+                                            ?>
+                                        </p>
+                                    <?php endif; ?>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
@@ -193,4 +235,54 @@ remove_filter('paginate_links', $aisle_album_clean_link);
 <div id="wpu-photo-modal" class="wpu-modal" role="dialog" aria-modal="true" aria-label="<?php esc_attr_e('Full size photo', 'aisle-album'); ?>">
     <button type="button" class="wpu-modal-close" aria-label="<?php esc_attr_e('Close', 'aisle-album'); ?>">&times;</button>
     <img id="wpu-modal-image" class="wpu-modal-content" alt="">
+</div>
+
+<div id="wpu-captions-modal" class="wpu-captions-modal" role="dialog" aria-modal="true" aria-labelledby="wpu-captions-modal-title" hidden>
+    <div class="wpu-captions-dialog">
+        <div class="wpu-captions-header">
+            <h2 id="wpu-captions-modal-title"><?php esc_html_e('Video Captions & Transcript', 'aisle-album'); ?></h2>
+            <button type="button" class="wpu-captions-close" aria-label="<?php esc_attr_e('Close captions editor', 'aisle-album'); ?>">&times;</button>
+        </div>
+        <p id="wpu-captions-subtitle" class="wpu-captions-subtitle"></p>
+        <div id="wpu-captions-error" class="wpu-captions-error" role="alert" hidden></div>
+        <form id="wpu-captions-form" class="wpu-captions-form">
+            <input type="hidden" id="wpu-captions-photo-id" name="photo_id" value="">
+
+            <div class="wpu-captions-row">
+                <label for="wpu-captions-file"><?php esc_html_e('Upload WebVTT (.vtt) file', 'aisle-album'); ?></label>
+                <input type="file" id="wpu-captions-file" accept=".vtt,text/vtt">
+                <p class="description"><?php esc_html_e('Choosing a .vtt file loads its cues into the editor below so you can review or edit them before saving.', 'aisle-album'); ?></p>
+            </div>
+
+            <div class="wpu-captions-row">
+                <label for="wpu-captions-lang"><?php esc_html_e('Caption language (BCP 47)', 'aisle-album'); ?></label>
+                <input type="text" id="wpu-captions-lang" name="lang" list="wpu-captions-lang-list" class="regular-text"
+                       value="<?php echo esc_attr(Aisle_Album_Video::get_default_language()); ?>"
+                       placeholder="en-US">
+                <datalist id="wpu-captions-lang-list">
+                    <?php foreach (Aisle_Album_Video::get_supported_languages() as $aisle_album_code => $aisle_album_lang_label): ?>
+                        <option value="<?php echo esc_attr($aisle_album_code); ?>"><?php echo esc_html($aisle_album_lang_label); ?></option>
+                    <?php endforeach; ?>
+                </datalist>
+            </div>
+
+            <div class="wpu-captions-row">
+                <label for="wpu-captions-vtt"><?php esc_html_e('WebVTT captions', 'aisle-album'); ?></label>
+                <textarea id="wpu-captions-vtt" name="vtt" rows="9" class="large-text code"
+                          placeholder="<?php echo esc_attr("WEBVTT\n\n00:00:01.000 --> 00:00:04.500\nWelcome everyone to our wedding!\n\n00:00:05.000 --> 00:00:07.500\n[cheering and applause]"); ?>"></textarea>
+                <p class="description"><?php esc_html_e('Must begin with WEBVTT and include at least one timestamp cue (HH:MM:SS.mmm --> HH:MM:SS.mmm or MM:SS.mmm --> MM:SS.mmm). Leave empty to remove captions.', 'aisle-album'); ?></p>
+            </div>
+
+            <div class="wpu-captions-row">
+                <label for="wpu-captions-transcript"><?php esc_html_e('Full transcript (optional)', 'aisle-album'); ?></label>
+                <textarea id="wpu-captions-transcript" name="transcript" rows="5" class="large-text"
+                          placeholder="<?php esc_attr_e('Optional plain-text transcript shown in an expandable panel below the video player.', 'aisle-album'); ?>"></textarea>
+            </div>
+
+            <div class="wpu-captions-actions">
+                <button type="submit" id="wpu-captions-save" class="button button-primary"><?php esc_html_e('Save Captions', 'aisle-album'); ?></button>
+                <button type="button" class="button button-secondary wpu-captions-cancel"><?php esc_html_e('Cancel', 'aisle-album'); ?></button>
+            </div>
+        </form>
+    </div>
 </div>

@@ -25,6 +25,9 @@ function aisle_album_uninstall_site() {
     delete_post_meta_by_key('_aisle_album_unapproved');
     delete_post_meta_by_key('_aisle_album_cleaned');
     delete_post_meta_by_key('_aisle_album_move');
+    delete_post_meta_by_key('_aisle_album_captions_vtt');
+    delete_post_meta_by_key('_aisle_album_captions_lang');
+    delete_post_meta_by_key('_aisle_album_captions_transcript');
 
     // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Removing the plugin's own tables on uninstall.
     // The old plugin's list is only here if taking it over was cut short. Keep it if that was

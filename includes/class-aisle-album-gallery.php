@@ -32,6 +32,10 @@ class Aisle_Album_Gallery {
         wp_register_script('aisle-album-lightbox', AISLE_ALBUM_URL . 'assets/js/simple-lightbox.min.js', array(), '2.14.3', true);
 
         wp_register_script('aisle-album-gallery-view', AISLE_ALBUM_URL . 'assets/js/gallery.js', array('jquery', 'aisle-album-lightbox'), AISLE_ALBUM_VERSION, true);
+        wp_localize_script('aisle-album-gallery-view', 'aisleAlbumGalleryView', array(
+            'close'      => __('Close', 'aisle-album'),
+            'transcript' => __('Transcript', 'aisle-album'),
+        ));
 
         register_block_type(AISLE_ALBUM_DIR . 'blocks/gallery', array(
             'render_callback' => array($this, 'render_block'),
@@ -175,12 +179,20 @@ class Aisle_Album_Gallery {
         } else {
             $caption = __('Wedding video', 'aisle-album');
         }
+        $data_attrs = Aisle_Album_Video::get_gallery_data_attributes(
+            $item,
+            $url,
+            $attributes['showUploaderInfo'] ? $caption : ''
+        );
         ?>
         <div class="gallery-item video-item" data-type="video">
             <div class="video-container" role="button" tabindex="0"
                  aria-label="<?php echo esc_attr($caption); ?>"
-                 data-video-url="<?php echo esc_url($url); ?>"
-                 data-caption="<?php echo esc_attr($attributes['showUploaderInfo'] ? $caption : ''); ?>">
+                 <?php
+                 foreach ($data_attrs as $attr_name => $attr_value) {
+                     printf('%s="%s" ', esc_attr($attr_name), esc_attr($attr_value));
+                 }
+                 ?>>
                 <div class="video-thumbnail">
                     <video data-src="<?php echo esc_url($url); ?>#t=0.1" preload="metadata" muted playsinline tabindex="-1"></video>
                     <div class="video-overlay">

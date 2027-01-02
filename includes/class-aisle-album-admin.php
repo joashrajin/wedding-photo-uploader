@@ -40,6 +40,10 @@ class Aisle_Album_Admin {
         add_action('admin_init', array($this, 'suggest_privacy_policy'));
         add_action('delete_attachment', array($this, 'forget_attachment'));
         add_action('wp_ajax_aisle_album_preview', array($this, 'send_preview'));
+        add_action('wp_ajax_aisle_album_captions', array($this, 'send_captions'));
+        add_action('wp_ajax_nopriv_aisle_album_captions', array($this, 'send_captions'));
+        add_action('wp_ajax_aisle_album_get_captions', array($this, 'ajax_get_captions'));
+        add_action('wp_ajax_aisle_album_save_captions', array($this, 'ajax_save_captions'));
         add_filter('ajax_query_attachments_args', array($this, 'leave_out_unapproved'));
         add_action('pre_get_posts', array($this, 'leave_out_unapproved_in_list'));
     }
@@ -55,12 +59,26 @@ class Aisle_Album_Admin {
         wp_enqueue_style('aisle-album-admin', AISLE_ALBUM_URL . 'assets/css/admin.css', array(), AISLE_ALBUM_VERSION);
         wp_enqueue_script('aisle-album-admin', AISLE_ALBUM_URL . 'assets/js/admin.js', array('jquery'), AISLE_ALBUM_VERSION, true);
         wp_localize_script('aisle-album-admin', 'aisleAlbumAdmin', array(
-            'noAction' => __('Please select a bulk action.', 'aisle-album'),
-            'noItems'  => __('Please select at least one item.', 'aisle-album'),
-            'confirm'  => array(
+            'ajaxUrl'       => admin_url('admin-ajax.php'),
+            'captionsNonce' => wp_create_nonce('aisle_album_captions_edit'),
+            'defaultLang'   => Aisle_Album_Video::get_default_language(),
+            'noAction'      => __('Please select a bulk action.', 'aisle-album'),
+            'noItems'       => __('Please select at least one item.', 'aisle-album'),
+            'confirm'       => array(
                 'approve' => __('Are you sure you want to approve the selected items?', 'aisle-album'),
                 'reject'  => __('Are you sure you want to reject the selected items?', 'aisle-album'),
                 'delete'  => __('Are you sure you want to delete the selected items? This action cannot be undone.', 'aisle-album'),
+            ),
+            'captions'      => array(
+                'loading'       => __('Loading captions…', 'aisle-album'),
+                'saving'        => __('Saving…', 'aisle-album'),
+                'save'          => __('Save Captions', 'aisle-album'),
+                'loadError'     => __('Could not load captions for this video. Please try again.', 'aisle-album'),
+                'saveError'     => __('Could not save captions. Please check the format and try again.', 'aisle-album'),
+                'fileReadError' => __('Could not read the selected .vtt file.', 'aisle-album'),
+                'fileTooLarge'  => __('The selected file exceeds the 512 KB limit.', 'aisle-album'),
+                'captioned'     => __('Captioned', 'aisle-album'),
+                'noCaptions'    => __('No captions', 'aisle-album'),
             ),
         ));
     }
@@ -408,6 +426,157 @@ class Aisle_Album_Admin {
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table.
         $image_id = (int) $wpdb->get_var($wpdb->prepare("SELECT image_id FROM {$wpdb->prefix}aisle_album_uploads WHERE id = %d", $id));
         Aisle_Album_Media::send($image_id, !empty($_GET['thumbnail']));
+    }
+
+    /**
+     * Serve WebVTT captions for a video.
+     *
+     * Approved videos are served publicly with cache headers; pending or rejected
+     * videos require manage_options and a valid nonce, returning HTTP 403 otherwise.
+     */
+    public function send_captions() {
+        global $wpdb;
+
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Verified below when the video is not approved.
+        $id = isset($_GET['photo_id']) ? absint($_GET['photo_id']) : 0;
+        if (!$id) {
+            status_header(404);
+            exit;
+        }
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table.
+        $item = $wpdb->get_row($wpdb->prepare(
+            "SELECT image_id, status, file_type FROM {$wpdb->prefix}aisle_album_uploads WHERE id = %d",
+            $id
+        ));
+        if (!$item || $item->file_type !== 'video') {
+            status_header(404);
+            exit;
+        }
+
+        $is_approved = $item->status === 'approved'
+            && !get_post_meta($item->image_id, Aisle_Album_Media::UNAPPROVED, true);
+
+        if (!$is_approved) {
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Verified immediately below.
+            $nonce = isset($_GET['_ajax_nonce']) ? sanitize_text_field(wp_unslash($_GET['_ajax_nonce'])) : '';
+            if (!current_user_can('manage_options') || !wp_verify_nonce($nonce, 'aisle_album_captions')) {
+                status_header(403);
+                header('Content-Type: text/plain; charset=utf-8');
+                header('X-Content-Type-Options: nosniff');
+                echo esc_html__('Forbidden', 'aisle-album');
+                exit;
+            }
+        }
+
+        $captions = Aisle_Album_Video::get_captions($item->image_id);
+        if (!$captions['has_captions']) {
+            status_header(404);
+            exit;
+        }
+
+        while (ob_get_level()) {
+            ob_end_clean();
+        }
+        status_header(200);
+        header('Content-Type: text/vtt; charset=utf-8');
+        header('X-Content-Type-Options: nosniff');
+        if ($is_approved) {
+            header('Cache-Control: public, max-age=3600');
+        } else {
+            header('Cache-Control: private, no-store');
+            header('Pragma: no-cache');
+        }
+        echo $captions['vtt']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Validated plain-text WebVTT served as text/vtt with nosniff.
+        exit;
+    }
+
+    /**
+     * Return a video's stored WebVTT captions, language, and transcript for the admin modal.
+     */
+    public function ajax_get_captions() {
+        global $wpdb;
+
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(array('message' => __('You do not have sufficient permissions.', 'aisle-album')), 403);
+        }
+        check_ajax_referer('aisle_album_captions_edit', 'nonce');
+
+        $id = isset($_GET['photo_id']) ? absint($_GET['photo_id']) : 0;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table.
+        $item = $wpdb->get_row($wpdb->prepare(
+            "SELECT id, image_id, file_type FROM {$wpdb->prefix}aisle_album_uploads WHERE id = %d",
+            $id
+        ));
+        if (!$item || $item->file_type !== 'video') {
+            wp_send_json_error(array('message' => __('Video not found.', 'aisle-album')), 404);
+        }
+
+        $captions  = Aisle_Album_Video::get_captions($item->image_id);
+        $track_url = $captions['has_captions']
+            ? Aisle_Album_Video::get_track_url($item->id, true, $captions['version'])
+            : '';
+
+        wp_send_json_success(array(
+            'photo_id'       => (int) $item->id,
+            'vtt'            => $captions['vtt'],
+            'lang'           => $captions['lang'],
+            'label'          => $captions['label'],
+            'transcript'     => $captions['transcript'],
+            'has_captions'   => $captions['has_captions'],
+            'has_transcript' => $captions['has_transcript'],
+            'track_url'      => $track_url,
+        ));
+    }
+
+    /**
+     * Validate and save WebVTT captions and optional transcript from the admin modal.
+     */
+    public function ajax_save_captions() {
+        global $wpdb;
+
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(array('message' => __('You do not have sufficient permissions.', 'aisle-album')), 403);
+        }
+        check_ajax_referer('aisle_album_captions_edit', 'nonce');
+
+        $id = isset($_POST['photo_id']) ? absint($_POST['photo_id']) : 0;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The plugin's own table.
+        $item = $wpdb->get_row($wpdb->prepare(
+            "SELECT id, image_id, file_type FROM {$wpdb->prefix}aisle_album_uploads WHERE id = %d",
+            $id
+        ));
+        if (!$item || $item->file_type !== 'video') {
+            wp_send_json_error(array('message' => __('Video not found.', 'aisle-album')), 404);
+        }
+
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Sanitized and validated by Aisle_Album_Video::save_captions().
+        $raw_vtt = isset($_POST['vtt']) ? (string) wp_unslash($_POST['vtt']) : '';
+        $raw_lang = isset($_POST['lang']) ? sanitize_text_field(wp_unslash($_POST['lang'])) : '';
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Sanitized by Aisle_Album_Video::save_captions().
+        $raw_transcript = isset($_POST['transcript']) ? (string) wp_unslash($_POST['transcript']) : '';
+
+        $saved = Aisle_Album_Video::save_captions($item->image_id, $raw_vtt, $raw_lang, $raw_transcript);
+        if (is_wp_error($saved)) {
+            wp_send_json_error(array('message' => $saved->get_error_message()), 400);
+        }
+
+        $track_url = $saved['has_captions']
+            ? Aisle_Album_Video::get_track_url($item->id, true, $saved['version'])
+            : '';
+
+        wp_send_json_success(array(
+            'photo_id'       => (int) $item->id,
+            'has_captions'   => $saved['has_captions'],
+            'has_transcript' => $saved['has_transcript'],
+            'lang'           => $saved['lang'],
+            'label'          => $saved['label'],
+            'transcript'     => $saved['transcript'],
+            'track_url'      => $track_url,
+            'status_label'   => $saved['has_captions']
+                ? __('Captioned', 'aisle-album')
+                : __('No captions', 'aisle-album'),
+        ));
     }
 
     /**
