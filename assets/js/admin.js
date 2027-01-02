@@ -91,6 +91,9 @@ jQuery(function($) {
                 });
                 videoEl.appendChild(track);
             }
+            if (videoEl.dataset.src && !videoEl.getAttribute('src')) {
+                videoEl.src = videoEl.dataset.src;
+            }
             videoEl.load();
             enableCaptionTracks(videoEl);
         }
@@ -249,5 +252,18 @@ jQuery(function($) {
         } else if (!window.confirm(text.confirm[action])) {
             e.preventDefault();
         }
+    });
+
+    // Load the picture of a video only when it comes into view, to save data.
+    const videos = new IntersectionObserver((entries) => {
+        entries.filter((entry) => entry.isIntersecting).forEach((entry) => {
+            if (entry.target.dataset.src) {
+                entry.target.src = entry.target.dataset.src;
+            }
+            videos.unobserve(entry.target);
+        });
+    }, { rootMargin: '200px' });
+    $('.wpu-video-preview video').each(function() {
+        videos.observe(this);
     });
 });

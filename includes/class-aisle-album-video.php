@@ -348,6 +348,7 @@ class Aisle_Album_Video {
      *     @type int    $height       Optional height attribute.
      *     @type string $video_class  Optional CSS class for the <video> element.
      *     @type bool   $show_transcript Whether to render the <details> transcript panel. Default true.
+     *     @type bool   $lazy         Whether to emit data-src instead of src for IntersectionObserver lazy loading. Default false.
      * }
      * @return string Rendered HTML.
      */
@@ -363,6 +364,7 @@ class Aisle_Album_Video {
             'height'          => 0,
             'video_class'     => '',
             'show_transcript' => true,
+            'lazy'            => false,
         );
         $args = array_merge($defaults, is_array($args) ? $args : array());
 
@@ -374,7 +376,8 @@ class Aisle_Album_Video {
             $video_attrs[] = 'class="' . esc_attr($args['video_class']) . '"';
         }
         if ($args['video_url'] !== '') {
-            $video_attrs[] = 'src="' . esc_url($args['video_url']) . '"';
+            $src_attr      = !empty($args['lazy']) ? 'data-src' : 'src';
+            $video_attrs[] = $src_attr . '="' . esc_url($args['video_url']) . '"';
         }
         if (!empty($args['width'])) {
             $video_attrs[] = 'width="' . absint($args['width']) . '"';

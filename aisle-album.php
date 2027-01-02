@@ -3,7 +3,7 @@
  * Plugin Name: Aisle Album – Wedding Guest Photo Uploads
  * Plugin URI: https://github.com/joashrajin/wedding-photo-uploader
  * Description: Lets wedding guests upload their photos and videos. Features include photo/video moderation, gallery display with filtering, and email notifications.
- * Version: 1.5.0
+ * Version: 1.5.1
  * Requires at least: 5.8
  * Requires PHP: 7.4
  * Author: Joash Rajin
@@ -32,7 +32,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('AISLE_ALBUM_VERSION', '1.5.0');
+define('AISLE_ALBUM_VERSION', '1.5.1');
 define('AISLE_ALBUM_DIR', plugin_dir_path(__FILE__));
 define('AISLE_ALBUM_URL', plugin_dir_url(__FILE__));
 
