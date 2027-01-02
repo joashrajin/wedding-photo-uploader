@@ -169,6 +169,7 @@ jQuery(function($) {
             pagination.prop('hidden', !hasMore);
 
             startLightboxes();
+            observeVideos(grid);
         }).fail(function(jqXHR, textStatus) {
             if (textStatus === 'abort') {
                 return;
@@ -223,4 +224,30 @@ jQuery(function($) {
             replace: true
         });
     });
+
+    // Load the picture of a video only when it comes into view, to save data.
+    const videos = typeof window.IntersectionObserver === 'function'
+        ? new IntersectionObserver((entries) => {
+            entries.filter((entry) => entry.isIntersecting).forEach((entry) => {
+                if (entry.target.dataset.src) {
+                    entry.target.src = entry.target.dataset.src;
+                }
+                videos.unobserve(entry.target);
+            });
+        }, { rootMargin: '200px' })
+        : null;
+
+    function observeVideos(scope) {
+        $(scope).find('.video-thumbnail video[data-src]').each(function() {
+            if (this.src) {
+                return;
+            }
+            if (videos) {
+                videos.observe(this);
+            } else {
+                this.src = this.dataset.src;
+            }
+        });
+    }
+    observeVideos(document);
 });

@@ -47,6 +47,7 @@ $wpu_test_actions      = array();
 $wpu_test_localized    = array();
 $wpu_test_primed_ids   = array();
 $wpu_test_post_meta    = array();
+$wpu_test_deleted_ids  = array();
 $wpu_test_options      = array('date_format' => 'Y-m-d', 'admin_email' => 'admin@example.test');
 $wpu_test_transients   = array();
 $wpu_test_dbdelta_sql  = array();
@@ -94,6 +95,13 @@ function wp_list_pluck($list, $field) {
 function _prime_post_caches($ids, $update_term_cache = true, $update_meta_cache = true) {
     global $wpu_test_primed_ids;
     $wpu_test_primed_ids[] = $ids;
+}
+function get_post($post_id = null) {
+    global $wpu_test_deleted_ids;
+    if (in_array((int) $post_id, $wpu_test_deleted_ids, true)) {
+        return null;
+    }
+    return (object) array('ID' => (int) $post_id);
 }
 function get_post_meta($post_id, $key = '', $single = false) {
     global $wpu_test_post_meta;
@@ -350,12 +358,17 @@ assert_true(strpos($injected_q, 'file_type =') === false, 'Invalid file_type mus
 assert_true(strpos($injected_q, 'ORDER BY date_uploaded DESC, id DESC') !== false, 'Invalid sort_by must fall back to date_desc');
 assert_true(strpos($injected_q, 'LIMIT 11 OFFSET 0') !== false, 'Negative offset must clamp to 0');
 
-// 4. In-flight unapproved post meta is still filtered out.
+// 4. In-flight unapproved post meta and deleted attachments are still filtered out.
 $first_image_id = (int) $res['items'][0]->image_id;
 $wpu_test_post_meta[$first_image_id][Aisle_Album_Media::UNAPPROVED] = 1;
 $res_filtered = $gallery->get_items('photo', 'date_desc', 24, 0);
 assert_same(23, count($res_filtered['items']), 'In-flight unapproved item should be excluded');
 unset($wpu_test_post_meta[$first_image_id]);
+
+$wpu_test_deleted_ids = array($first_image_id);
+$res_deleted = $gallery->get_items('photo', 'date_desc', 24, 0);
+assert_same(23, count($res_deleted['items']), 'Deleted attachment should be excluded');
+$wpu_test_deleted_ids = array();
 
 // 5. Activator::maybe_upgrade() adds composite indexes via dbDelta().
 $wpu_test_options['aisle_album_version'] = '1.4.0';
@@ -398,6 +411,7 @@ $html_p1 = $gallery->render_block(array('perPage' => 10, 'filterType' => 'both',
 assert_true(strpos($html_p1, 'aisle_page=2') !== false, 'Page 1 must render aisle_page=2 no-JS fallback link');
 assert_true(strpos($html_p1, 'data-per-page="10"') !== false, 'Container must expose data-per-page');
 assert_true(strpos($html_p1, 'data-has-more="1"') !== false, 'Container must expose data-has-more="1"');
+assert_true(strpos($html_p1, 'class="gallery-filters"') !== false, 'Filter buttons must render when both media types exist across pages');
 assert_same(10, substr_count($html_p1, 'class="gallery-item '), 'Page 1 must render exactly 10 gallery items');
 
 $_GET = array('aisle_page' => '2');

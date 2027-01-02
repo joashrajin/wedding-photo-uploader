@@ -38,6 +38,7 @@ class Aisle_Album_Gallery {
         add_action('wp_enqueue_scripts', array($this, 'enqueue_early'));
         add_action('wp_ajax_' . self::AJAX_ACTION, array($this, 'handle_gallery_page'));
         add_action('wp_ajax_nopriv_' . self::AJAX_ACTION, array($this, 'handle_gallery_page'));
+        add_filter('wp_get_attachment_image_src', array($this, 'leave_out_unapproved'), 10, 2);
     }
 
     /**
@@ -154,7 +155,7 @@ class Aisle_Album_Gallery {
         ob_start();
         ?>
         <div <?php echo $wrapper; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Core escapes these attributes. ?>>
-            <?php if ($attributes['showFilters']): ?>
+            <?php if ($attributes['showFilters'] && $this->has_multiple_types($items, $attributes['filterType'], $has_more, $page)): ?>
                 <div class="gallery-filters">
                     <button type="button" class="filter-btn<?php echo $active_filter === 'all' ? ' active' : ''; ?>" data-filter="all" aria-pressed="<?php echo $active_filter === 'all' ? 'true' : 'false'; ?>"><?php esc_html_e('All', 'aisle-album'); ?></button>
                     <button type="button" class="filter-btn<?php echo $active_filter === 'photo' ? ' active' : ''; ?>" data-filter="photo" aria-pressed="<?php echo $active_filter === 'photo' ? 'true' : 'false'; ?>"><?php esc_html_e('Photos', 'aisle-album'); ?></button>
@@ -298,7 +299,7 @@ class Aisle_Album_Gallery {
                  data-video-url="<?php echo esc_url($url); ?>"
                  data-caption="<?php echo esc_attr($attributes['showUploaderInfo'] ? $caption : ''); ?>">
                 <div class="video-thumbnail">
-                    <video src="<?php echo esc_url($url); ?>#t=0.1" preload="metadata" muted playsinline tabindex="-1"></video>
+                    <video data-src="<?php echo esc_url($url); ?>#t=0.1" preload="metadata" muted playsinline tabindex="-1"></video>
                     <div class="video-overlay">
                         <div class="play-button">
                             <i class="dashicons dashicons-controls-play" aria-hidden="true"></i>
@@ -453,14 +454,49 @@ class Aisle_Album_Gallery {
             _prime_post_caches($image_ids, false, true);
         }
 
-        // An item that is being rejected right now already has its new, private address.
+        // An item that is being rejected right now already has its new, private address. The
+        // media may be gone if it was deleted while this plugin was not active.
         $items = array_values(array_filter($rows, function ($item) {
-            return !get_post_meta($item->image_id, Aisle_Album_Media::UNAPPROVED, true);
+            return get_post($item->image_id) && !get_post_meta($item->image_id, Aisle_Album_Media::UNAPPROVED, true);
         }));
 
         return array(
             'items'    => $items,
             'has_more' => $has_more,
         );
+    }
+
+    /**
+     * Check whether the gallery contains more than one approved media type,
+     * avoiding an extra query when the current page already proves the answer.
+     */
+    private function has_multiple_types($items, $filter_type, $has_more, $page) {
+        $types = array_values(array_unique(wp_list_pluck($items, 'file_type')));
+        if (count($types) > 1) {
+            return true;
+        }
+        if ($filter_type !== 'both' || (!$has_more && $page === 1) || !$types) {
+            return false;
+        }
+
+        global $wpdb;
+        $table = $wpdb->prefix . 'aisle_album_uploads';
+        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The table name comes from $wpdb->prefix and the query checks existence of another approved file type.
+        $other = $wpdb->get_var(
+            $wpdb->prepare(
+                "SELECT 1 FROM {$table} WHERE status = 'approved' AND file_type != %s LIMIT 1",
+                $types[0]
+            )
+        );
+        // phpcs:enable
+        return !empty($other);
+    }
+
+    /**
+     * Keep the address of a rejected photo off the site's pages, for example where it was
+     * chosen as the featured image of a post before. In the dashboard, moderators need it.
+     */
+    public function leave_out_unapproved($image, $attachment_id) {
+        return !is_admin() && get_post_meta($attachment_id, Aisle_Album_Media::UNAPPROVED, true) ? false : $image;
     }
 }

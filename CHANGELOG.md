@@ -1,6 +1,48 @@
 # Aisle Album - Changelog
 
-## Version 1.5.0 (Current)
+## Version 1.5.1 (Current)
+**Release Date:** 2027-01-02
+**Failed uploads can be sent again, and fixes for the moderation screen, size limits and sorting**
+
+- Files that fail because of the connection or the server stay selected after an upload, so
+  guests can send just those again. Before, the whole selection was cleared as soon as one file
+  had arrived. Files that the server refuses, for example because of their type, are left out.
+- The file field is locked while an upload runs. Before, files chosen in that time were dropped
+  without a message. Dropping text or a link on the form no longer clears the selection.
+- Fixed: on dark themes, the upload form showed light text on its white background. Names of chosen
+  files had the same problem when the block has white text. Small print is easier to read.
+- The moderation screen shows 50 items per page. Before, PHP's limit of 1,000 form fields made a
+  bulk action leave out everything after the first 997 items, without a message.
+- Approving or rejecting one item no longer opens another tab: the moderator stays on the same
+  tab and page.
+- Unapproved uploads no longer appear in the older media picker (`media-upload.php`) that some
+  plugins and themes still open.
+- A rejected photo that is also used elsewhere, for example as a featured image, is left out on
+  the site, so its private address is not printed.
+- The message that earlier uploads could not be taken over or moved is also shown on the Plugins
+  screen, and no longer together with the message that they were.
+- Fixed: a PHP `upload_max_filesize` or `post_max_size` of 0 or -1 means "no limit", but the
+  plugin took it for a limit of 0 bytes and refused every upload.
+- The size limit shown to guests can no longer be higher than what PHP accepts.
+- Fixed: sizes are shown with the decimals they need, such as 1.5 MB or 1.46 GB.
+- Fixed: sorting by name or file name ignores accents, and capitals in every script.
+- Fixed: without saved settings, the form accepted only JPEG and PNG.
+- The gallery and the moderation screen load the picture of a video only when it comes into view.
+  Before, opening the page made the browser start to load every video on it.
+- The gallery shows its filter buttons only when it holds both photos and videos, and leaves out
+  items whose media was deleted while the plugin was not active.
+- The moderation screen says "File missing" when the file of an unapproved item is gone, and
+  explains on the Rejected tab that rejected files are kept.
+- Accessibility: the drop area shows when it has the keyboard focus, "Clear Selection" no longer
+  loses it, and screen readers no longer read out every step of the progress bar.
+- Accessibility: the fields on the settings screen have labels and descriptions, and the size
+  and number fields can no longer be saved empty.
+- The suggested privacy text and the FAQ now mention that rejected uploads are kept until they
+  are deleted, and the FAQ that versions before 1.4.0 left deleted files online.
+
+---
+
+## Version 1.5.0
 **Release Date:** 2026-12-28
 **New name, and changes from the WordPress.org review**
 
