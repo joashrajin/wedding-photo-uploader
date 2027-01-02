@@ -42,11 +42,21 @@ export default function Edit({ attributes, setAttributes }) {
   } = attributes;
 
   const blockProps = useBlockProps();
+  const parsedBorderRadius =
+    borderRadius !== undefined && borderRadius !== ''
+      ? parseInt(borderRadius, 10)
+      : undefined;
+  const borderRadiusValue = Number.isNaN(parsedBorderRadius)
+    ? undefined
+    : parsedBorderRadius;
+  const accessCodeEnabled = Boolean(
+    window.aisleAlbumUploader?.accessCodeEnabled
+  );
   const cardStyle = {
     backgroundColor: attributes.backgroundColor,
     color: attributes.textColor,
     fontSize: attributes.fontSize,
-    borderRadius,
+    ...(borderRadius ? { borderRadius } : {}),
   };
 
   return (
@@ -60,8 +70,14 @@ export default function Edit({ attributes, setAttributes }) {
           />
           <RangeControl
             label={__('Border Radius', 'aisle-album')}
-            value={parseInt(borderRadius)}
-            onChange={(value) => setAttributes({ borderRadius: value + 'px' })}
+            value={borderRadiusValue}
+            initialPosition={12}
+            allowReset
+            onChange={(value) =>
+              setAttributes({
+                borderRadius: value !== undefined ? `${value}px` : undefined,
+              })
+            }
             min={0}
             max={50}
           />
@@ -114,6 +130,12 @@ export default function Edit({ attributes, setAttributes }) {
                 <label>{__('Your Name *', 'aisle-album')}</label>
                 <div className="input-preview"></div>
               </div>
+              {accessCodeEnabled && (
+                <div className="form-field-preview">
+                  <label>{__('Event Access Code *', 'aisle-album')}</label>
+                  <div className="input-preview"></div>
+                </div>
+              )}
               <div className="form-field-preview">
                 <label>{__('Select Photos & Videos *', 'aisle-album')}</label>
                 <div className="file-input-preview"></div>

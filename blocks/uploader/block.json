@@ -40,17 +40,10 @@
       "type": "string"
     },
     "padding": {
-      "type": "object",
-      "default": {
-        "top": "20px",
-        "right": "20px",
-        "bottom": "20px",
-        "left": "20px"
-      }
+      "type": "object"
     },
     "borderRadius": {
-      "type": "string",
-      "default": "5px"
+      "type": "string"
     }
   },
   "textdomain": "aisle-album",

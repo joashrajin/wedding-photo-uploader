@@ -43,7 +43,7 @@ registerBlockType('wedding-photo-uploader/gallery', {
 
         const imageSizeOptions = Object.entries(imageSizes).map(([value, label]) => ({
             value,
-            label: label.charAt(0).toUpperCase() + label.slice(1)
+            label
         }));
 
         return (
@@ -143,6 +143,19 @@ registerBlockType('wedding-photo-uploader/gallery', {
 
                 <div {...blockProps}>
                     <div className="wedding-gallery-placeholder">
+                        {showFilters && (
+                            <div className="gallery-filters" aria-hidden="true">
+                                <span className="filter-btn active">
+                                    {__('All', 'aisle-album')}
+                                </span>
+                                <span className="filter-btn">
+                                    {__('Photos', 'aisle-album')}
+                                </span>
+                                <span className="filter-btn">
+                                    {__('Videos', 'aisle-album')}
+                                </span>
+                            </div>
+                        )}
                         <div className="wedding-gallery-preview" style={{
                             '--columns': columns,
                             '--gutter': `${gutter}px`,

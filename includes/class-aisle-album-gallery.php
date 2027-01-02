@@ -39,20 +39,44 @@ class Aisle_Album_Gallery {
     }
 
     /**
-     * Give the editor the site's image sizes.
+     * Give the editor the site's image sizes with human-readable labels.
      */
     public function add_editor_data() {
+        $named_sizes = apply_filters(
+            'image_size_names_choose',
+            array(
+                'thumbnail'    => __('Thumbnail', 'aisle-album'),
+                'medium'       => __('Medium', 'aisle-album'),
+                'medium_large' => __('Medium Large', 'aisle-album'),
+                'large'        => __('Large', 'aisle-album'),
+                'full'         => __('Full Size', 'aisle-album'),
+            )
+        );
+        if (!is_array($named_sizes)) {
+            $named_sizes = array();
+        }
+
         $sizes = array();
         foreach (get_intermediate_image_sizes() as $size) {
-            $sizes[$size] = $size;
+            $sizes[$size] = $this->format_image_size_label($size, $named_sizes);
         }
-        $sizes['full'] = 'full';
+        $sizes['full'] = $this->format_image_size_label('full', $named_sizes);
 
         wp_localize_script(
             self::EDITOR_SCRIPT,
             'aisleAlbumGallery',
             array('imageSizes' => $sizes)
         );
+    }
+
+    /**
+     * Resolve a readable label for an image size slug.
+     */
+    private function format_image_size_label($size, $named_sizes) {
+        if (isset($named_sizes[$size]) && is_string($named_sizes[$size]) && $named_sizes[$size] !== '') {
+            return $named_sizes[$size];
+        }
+        return ucwords(str_replace(array('_', '-'), ' ', (string) $size));
     }
 
     /**
@@ -138,9 +162,8 @@ class Aisle_Album_Gallery {
     }
 
     private function render_photo($item, $attributes) {
-        $image = wp_get_attachment_image_src($item->image_id, $attributes['imageSize']);
-        $full  = wp_get_attachment_image_src($item->image_id, 'full');
-        if (!$image || !$full) {
+        $full = wp_get_attachment_image_src($item->image_id, 'full');
+        if (!$full) {
             return;
         }
         if ($attributes['showUploaderInfo']) {
@@ -149,19 +172,39 @@ class Aisle_Album_Gallery {
         } else {
             $caption = __('Wedding photo', 'aisle-album');
         }
+        $image_html = wp_get_attachment_image(
+            $item->image_id,
+            $attributes['imageSize'],
+            false,
+            array(
+                'alt'     => $caption,
+                'loading' => 'lazy',
+                'sizes'   => $this->get_image_sizes_attribute($attributes['columns']),
+            )
+        );
+        if (!$image_html) {
+            return;
+        }
         ?>
         <div class="gallery-item photo-item" data-type="photo">
             <a href="<?php echo esc_url($full[0]); ?>" class="gallery-image"
                data-caption="<?php echo esc_attr($attributes['showUploaderInfo'] ? $caption : ''); ?>">
-                <img src="<?php echo esc_url($image[0]); ?>"
-                     alt="<?php echo esc_attr($caption); ?>"
-                     width="<?php echo esc_attr($image[1]); ?>"
-                     height="<?php echo esc_attr($image[2]); ?>"
-                     loading="lazy">
+                <?php echo $image_html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Core escapes wp_get_attachment_image(). ?>
             </a>
             <?php $this->render_meta($item, $attributes); ?>
         </div>
         <?php
+    }
+
+    /**
+     * Build a responsive sizes attribute matching the gallery grid columns and 768px breakpoint.
+     */
+    private function get_image_sizes_attribute($columns) {
+        $columns = max(1, (int) $columns);
+        if ($columns === 1) {
+            return '100vw';
+        }
+        return sprintf('(max-width: 768px) 50vw, %dvw', (int) ceil(100 / $columns));
     }
 
     private function render_video($item, $attributes) {
