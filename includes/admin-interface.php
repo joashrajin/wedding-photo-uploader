@@ -74,6 +74,9 @@ $aisle_album_items         = $wpdb->get_results($wpdb->prepare(
 ));
 // phpcs:enable
 
+// Load all attachments in one query instead of one per item.
+_prime_post_caches(array_map('intval', wp_list_pluck($aisle_album_items, 'image_id')), false, true);
+
 $aisle_album_has_filters = ($aisle_album_media_type !== '' || $aisle_album_search !== '');
 $aisle_album_base_args   = array(
     'page' => self::PAGE,
@@ -128,6 +131,10 @@ $aisle_album_next_url = $aisle_album_paged < $aisle_album_total_pages
     </nav>
 
     <div class="tab-content">
+        <?php if ($aisle_album_tab === 'rejected'): ?>
+            <p><?php esc_html_e('Rejected files are kept privately, so you can still approve them. They count towards the upload limits until you delete them.', 'aisle-album'); ?></p>
+        <?php endif; ?>
+
         <div class="wpu-queue-toolbar">
             <form method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>" class="wpu-filter-form" id="wpu-filter-form">
                 <input type="hidden" name="page" value="<?php echo esc_attr(self::PAGE); ?>">
@@ -190,7 +197,6 @@ $aisle_album_next_url = $aisle_album_paged < $aisle_album_total_pages
                 <?php endif; ?>
             </div>
         </div>
-
         <?php if (empty($aisle_album_items)): ?>
             <div class="wpu-empty-state">
                 <p>
@@ -270,7 +276,7 @@ $aisle_album_next_url = $aisle_album_paged < $aisle_album_total_pages
                                                 /* translators: %s: Video filename */
                                                 echo esc_attr(sprintf(__('Preview video %s', 'aisle-album'), $aisle_album_item->filename));
                                                 ?>">
-                                                <video src="<?php echo esc_url($aisle_album_url); ?>" width="100" height="100" preload="metadata" muted playsinline>
+                                                <video data-src="<?php echo esc_url($aisle_album_url); ?>" width="100" height="100" preload="metadata" muted playsinline>
                                                     <?php esc_html_e('Your browser does not support the video tag.', 'aisle-album'); ?>
                                                 </video>
                                                 <span class="wpu-video-play-badge" aria-hidden="true">
@@ -329,7 +335,6 @@ $aisle_album_next_url = $aisle_album_paged < $aisle_album_total_pages
                         <?php endforeach; ?>
                     </tbody>
                 </table>
-
                 <?php if ($aisle_album_total_pages > 1): ?>
                     <div class="tablenav bottom">
                         <div class="wpu-pagination wpu-pagination-bottom" aria-label="<?php esc_attr_e('Queue pagination', 'aisle-album'); ?>">

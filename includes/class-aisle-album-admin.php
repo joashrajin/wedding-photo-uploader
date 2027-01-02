@@ -13,7 +13,12 @@ if (!defined('ABSPATH')) {
 class Aisle_Album_Admin {
     const PAGE          = 'aisle-album';
     const SETTINGS_PAGE = 'aisle-album-settings';
-    const PER_PAGE      = 20;
+
+    /**
+     * Items on one page of the moderation screen. PHP ignores all but the first 1,000
+     * fields of a form, so a list without pages would leave out items of a bulk action.
+     */
+    const PER_PAGE = 50;
 
     /**
      * Hook suffixes of the plugin's admin screens.
@@ -259,6 +264,11 @@ class Aisle_Album_Admin {
             if ($paged > 1) {
                 $filters['paged'] = $paged;
             }
+        } elseif (isset($source['current_page'])) {
+            $paged = absint($source['current_page']);
+            if ($paged > 1) {
+                $filters['paged'] = $paged;
+            }
         }
 
         return $filters;
@@ -360,13 +370,20 @@ class Aisle_Album_Admin {
     }
 
     /**
-     * Tell the owner that the data of Wedding Photo Uploader was taken over, and that
-     * Nginx needs a new rule. Shown on the Plugins screen and this plugin's own screens.
+     * Tell the owner that the data of Wedding Photo Uploader was taken over and that Nginx
+     * needs a new rule, or that files could not be moved. Shown on the Plugins screen and
+     * this plugin's own screens.
      */
     public function render_taken_over_notice() {
         $screen = get_current_screen();
-        if (!get_option(Aisle_Album_Activator::TAKEN_OVER) || !current_user_can('manage_options')
-            || !$screen || !in_array($screen->id, array_merge(array('plugins'), $this->screens), true)) {
+        if (!current_user_can('manage_options') || !$screen || !in_array($screen->id, array_merge(array('plugins'), $this->screens), true)) {
+            return;
+        }
+        if (Aisle_Album_Activator::has_failed()) {
+            printf('<div class="notice notice-error"><p>%s</p></div>', esc_html__('Some earlier uploads could not be taken over or moved. Files that are not approved may still open at their old address, and approved ones may be missing from the gallery. Please ask your host to make the WordPress uploads directory writable, and to let WordPress create and change its database tables. The plugin tries again every hour.', 'aisle-album'));
+            return;
+        }
+        if (!get_option(Aisle_Album_Activator::TAKEN_OVER)) {
             return;
         }
         ?>
@@ -481,10 +498,6 @@ class Aisle_Album_Admin {
         $exposed = isset($_GET['exposed']) ? absint($_GET['exposed']) : 0;
         // phpcs:enable
 
-        if (Aisle_Album_Activator::has_failed()) {
-            printf('<div class="notice notice-error"><p>%s</p></div>', esc_html__('Some earlier uploads could not be taken over or moved. Files that are not approved may still open at their old address, and approved ones may be missing from the gallery. Please ask your host to make the WordPress uploads directory writable, and to let WordPress create and change its database tables. The plugin tries again every hour.', 'aisle-album'));
-        }
-
         $type    = in_array($result, array('busy', 'no_action', 'no_items'), true) ? 'error' : 'success';
         $message = $this->get_notice_message($result, $count);
         if ($message === '') {
@@ -516,6 +529,9 @@ class Aisle_Album_Admin {
         if (!Aisle_Album_Media::is_private_path($file)) {
             $image = $thumbnail ? wp_get_attachment_image_url($item->image_id, 'thumbnail') : '';
             return (string) ($image ? $image : wp_get_attachment_url($item->image_id));
+        }
+        if (!file_exists($file)) {
+            return '';
         }
         return add_query_arg(array(
             'action'      => 'aisle_album_preview',
@@ -556,11 +572,11 @@ class Aisle_Album_Admin {
     }
 
     /**
-     * The same for the Media Library's list view.
+     * The same for the Media Library's list view, and the older picker some plugins open.
      */
     public function leave_out_unapproved_in_list($query) {
         global $pagenow;
-        if ($pagenow === 'upload.php' && is_admin() && $query->is_main_query()) {
+        if (in_array($pagenow, array('upload.php', 'media-upload.php'), true) && is_admin() && $query->is_main_query()) {
             $args = $this->leave_out_unapproved(array('meta_query' => $query->get('meta_query'))); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- As above.
             $query->set('meta_query', $args['meta_query']);
         }
@@ -571,7 +587,7 @@ class Aisle_Album_Admin {
      */
     public function suggest_privacy_policy() {
         $text = array(
-            __('When you upload photos or videos through our upload form, we store the files, their original names and the name you enter. Once we approve an upload, it appears in our gallery and may be credited to that name.', 'aisle-album'),
+            __('When you upload photos or videos through our upload form, we store the files, their original names and the name you enter. Once we approve an upload, it appears in our gallery and may be credited to that name. Uploads that we do not approve are kept privately until we delete them.', 'aisle-album'),
             __('Location and other camera data is removed from photos when you upload them. Videos keep the information your camera saved in them, which can include where they were filmed.', 'aisle-album'),
             __('To prevent abuse, we count uploads per internet connection. The address is stored only as a one-way hash, and is deleted within about two days.', 'aisle-album'),
             __('The upload form does not send your files or details to any other service.', 'aisle-album'),
@@ -651,7 +667,8 @@ class Aisle_Album_Admin {
             __('Notification Email', 'aisle-album'),
             array($this, 'render_notification_email_field'),
             'aisle_album_settings_group',
-            'aisle_album_main_section'
+            'aisle_album_main_section',
+            array('label_for' => 'aisle_album_notification_email')
         );
 
         add_settings_field(
@@ -659,7 +676,8 @@ class Aisle_Album_Admin {
             __('Maximum Photo Size (MB)', 'aisle-album'),
             array($this, 'render_max_file_size_field'),
             'aisle_album_settings_group',
-            'aisle_album_main_section'
+            'aisle_album_main_section',
+            array('label_for' => 'aisle_album_max_file_size')
         );
 
         add_settings_field(
@@ -667,7 +685,8 @@ class Aisle_Album_Admin {
             __('Maximum Video Size (MB)', 'aisle-album'),
             array($this, 'render_video_max_size_field'),
             'aisle_album_settings_group',
-            'aisle_album_main_section'
+            'aisle_album_main_section',
+            array('label_for' => 'aisle_album_video_max_size')
         );
 
         add_settings_field(
@@ -675,7 +694,8 @@ class Aisle_Album_Admin {
             __('Maximum Files Per Uploader', 'aisle-album'),
             array($this, 'render_max_files_field'),
             'aisle_album_settings_group',
-            'aisle_album_main_section'
+            'aisle_album_main_section',
+            array('label_for' => 'aisle_album_max_files')
         );
 
         add_settings_field(
@@ -683,7 +703,8 @@ class Aisle_Album_Admin {
             __('Maximum Files in Total', 'aisle-album'),
             array($this, 'render_global_max_uploads_field'),
             'aisle_album_settings_group',
-            'aisle_album_main_section'
+            'aisle_album_main_section',
+            array('label_for' => 'aisle_album_global_max_uploads')
         );
 
         add_settings_field(
@@ -761,11 +782,14 @@ class Aisle_Album_Admin {
      */
     public function render_section_description() {
         echo '<p>' . esc_html__('Configure the upload limits. These limits are enforced on every upload, including anonymous guest uploads.', 'aisle-album') . '</p>';
-        echo '<p>' . esc_html(sprintf(
-            /* translators: %s: size such as "20 MB" */
-            __('Your server currently accepts files of up to %s, whatever is set below. Ask your host to raise this if you need more.', 'aisle-album'),
-            size_format(wp_max_upload_size())
-        )) . '</p>';
+        $limit = Aisle_Album_Form::get_server_limit();
+        if ($limit < PHP_INT_MAX) {
+            echo '<p>' . esc_html(sprintf(
+                /* translators: %s: size such as "20 MB" */
+                __('Your server currently accepts files of up to %s, whatever is set below. Ask your host to raise this if you need more.', 'aisle-album'),
+                Aisle_Album_Form::format_size($limit)
+            )) . '</p>';
+        }
     }
 
     /**
@@ -777,8 +801,8 @@ class Aisle_Album_Admin {
         $options = get_option('aisle_album_settings', array());
         $value = isset($options['notification_email']) ? $options['notification_email'] : get_option('admin_email');
         ?>
-        <input type="email" name="aisle_album_settings[notification_email]" value="<?php echo esc_attr($value); ?>" class="regular-text">
-        <p class="description"><?php esc_html_e('You get an email here when the first new file arrives, and then no more for 15 minutes. Check Wedding Media for files that came in after it.', 'aisle-album'); ?></p>
+        <input type="email" id="aisle_album_notification_email" name="aisle_album_settings[notification_email]" value="<?php echo esc_attr($value); ?>" class="regular-text" aria-describedby="aisle_album_notification_email_description">
+        <p id="aisle_album_notification_email_description" class="description"><?php esc_html_e('You get an email here when the first new file arrives, and then no more for 15 minutes. Check Wedding Media for files that came in after it.', 'aisle-album'); ?></p>
         <?php
     }
 
@@ -791,8 +815,8 @@ class Aisle_Album_Admin {
         $options = get_option('aisle_album_settings', array());
         $value = isset($options['max_file_size']) ? absint($options['max_file_size']) : 200;
         ?>
-        <input type="number" name="aisle_album_settings[max_file_size]" value="<?php echo esc_attr($value); ?>" min="1" max="500" class="small-text">
-        <p class="description"><?php esc_html_e('Maximum size in megabytes for an uploaded photo (1–500).', 'aisle-album'); ?></p>
+        <input type="number" id="aisle_album_max_file_size" name="aisle_album_settings[max_file_size]" value="<?php echo esc_attr($value); ?>" min="1" max="500" class="small-text" aria-describedby="aisle_album_max_file_size_description" required>
+        <p id="aisle_album_max_file_size_description" class="description"><?php esc_html_e('Maximum size in megabytes for an uploaded photo (1–500).', 'aisle-album'); ?></p>
         <?php
     }
 
@@ -805,8 +829,8 @@ class Aisle_Album_Admin {
         $options = get_option('aisle_album_settings', array());
         $value = isset($options['video_max_size']) ? absint($options['video_max_size']) : 500;
         ?>
-        <input type="number" name="aisle_album_settings[video_max_size]" value="<?php echo esc_attr($value); ?>" min="1" max="2000" class="small-text">
-        <p class="description"><?php esc_html_e('Maximum size in megabytes for an uploaded video (1–2000).', 'aisle-album'); ?></p>
+        <input type="number" id="aisle_album_video_max_size" name="aisle_album_settings[video_max_size]" value="<?php echo esc_attr($value); ?>" min="1" max="2000" class="small-text" aria-describedby="aisle_album_video_max_size_description" required>
+        <p id="aisle_album_video_max_size_description" class="description"><?php esc_html_e('Maximum size in megabytes for an uploaded video (1–2000).', 'aisle-album'); ?></p>
         <?php
     }
 
@@ -819,8 +843,8 @@ class Aisle_Album_Admin {
         $options = get_option('aisle_album_settings', array());
         $value = isset($options['max_files']) ? absint($options['max_files']) : 200;
         ?>
-        <input type="number" name="aisle_album_settings[max_files]" value="<?php echo esc_attr($value); ?>" min="1" max="1000" class="small-text">
-        <p class="description"><?php esc_html_e('Maximum number of files a single uploader name may submit (1–1000).', 'aisle-album'); ?></p>
+        <input type="number" id="aisle_album_max_files" name="aisle_album_settings[max_files]" value="<?php echo esc_attr($value); ?>" min="1" max="1000" class="small-text" aria-describedby="aisle_album_max_files_description" required>
+        <p id="aisle_album_max_files_description" class="description"><?php esc_html_e('Maximum number of files a single uploader name may submit (1–1000).', 'aisle-album'); ?></p>
         <?php
     }
 
@@ -832,8 +856,8 @@ class Aisle_Album_Admin {
     public function render_global_max_uploads_field() {
         $options = get_option('aisle_album_settings', array());
         ?>
-        <input type="number" name="aisle_album_settings[global_max_uploads]" value="<?php echo esc_attr(absint($options['global_max_uploads'] ?? 0)); ?>" min="0" max="100000" class="small-text">
-        <p class="description"><?php esc_html_e('Maximum number of files from all guests together (0 for no limit).', 'aisle-album'); ?></p>
+        <input type="number" id="aisle_album_global_max_uploads" name="aisle_album_settings[global_max_uploads]" value="<?php echo esc_attr(absint($options['global_max_uploads'] ?? 0)); ?>" min="0" max="100000" class="small-text" aria-describedby="aisle_album_global_max_uploads_description">
+        <p id="aisle_album_global_max_uploads_description" class="description"><?php esc_html_e('Maximum number of files from all guests together (0 for no limit).', 'aisle-album'); ?></p>
         <?php
     }
 
