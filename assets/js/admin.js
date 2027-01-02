@@ -43,6 +43,42 @@ jQuery(function($) {
         }
     });
 
+    $('.wpu-copy-link-btn').on('click', function() {
+        const $btn = $(this);
+        const url = $btn.data('copyUrl');
+        if (!url) {
+            return;
+        }
+
+        const markCopied = function() {
+            $btn.text(text.copied);
+            window.setTimeout(function() {
+                $btn.text(text.copyLink);
+            }, 2000);
+        };
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(url).then(markCopied, function() {
+                window.alert(text.copyFailed);
+            });
+            return;
+        }
+
+        const $temp = $('<textarea>').val(url).css({ position: 'fixed', opacity: 0 }).appendTo('body');
+        $temp[0].select();
+        try {
+            if (document.execCommand('copy')) {
+                markCopied();
+            } else {
+                window.alert(text.copyFailed);
+            }
+        } catch (err) {
+            window.alert(text.copyFailed);
+        } finally {
+            $temp.remove();
+        }
+    });
+
     // Load the picture of a video only when it comes into view, to save data.
     const videos = new IntersectionObserver((entries) => {
         entries.filter((entry) => entry.isIntersecting).forEach((entry) => {

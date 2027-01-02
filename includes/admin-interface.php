@@ -39,6 +39,16 @@ $aisle_album_items  = $wpdb->get_results($wpdb->prepare(
 ));
 // phpcs:enable
 
+$aisle_album_total_uploads = 0;
+foreach ((array) $aisle_album_counts as $aisle_album_count_row) {
+    $aisle_album_total_uploads += absint($aisle_album_count_row->total ?? 0);
+}
+$aisle_album_setup        = $this->get_setup_state($aisle_album_total_uploads);
+$aisle_album_show_setup   = $aisle_album_tab === 'pending'
+    && !$aisle_album_setup['dismissed']
+    && (!$aisle_album_setup['is_complete'] || $aisle_album_total_uploads === 0);
+$aisle_album_settings_url = admin_url('admin.php?page=' . Aisle_Album_Admin::SETTINGS_PAGE);
+
 // Load all attachments in one query instead of one per item.
 _prime_post_caches(array_map('intval', wp_list_pluck($aisle_album_items, 'image_id')), false, true);
 
@@ -72,11 +82,154 @@ remove_filter('paginate_links', $aisle_album_clean_link);
     </nav>
 
     <div class="tab-content">
+        <?php if ($aisle_album_show_setup): ?>
+            <?php
+            $aisle_album_upload_page  = $aisle_album_setup['upload_page'];
+            $aisle_album_gallery_page = $aisle_album_setup['gallery_page'];
+            $aisle_album_step1_done   = $aisle_album_setup['pages_ready'];
+            $aisle_album_step2_done   = $aisle_album_setup['settings_reviewed'];
+            $aisle_album_step3_done   = $aisle_album_setup['step3_complete'];
+            $aisle_album_step3_ready  = !empty($aisle_album_upload_page);
+            ?>
+            <section class="wpu-setup-card" id="wpu-setup-card" aria-labelledby="wpu-setup-heading">
+                <div class="wpu-setup-header">
+                    <h2 id="wpu-setup-heading"><?php esc_html_e('Get your wedding gallery live in 2 minutes', 'aisle-album'); ?></h2>
+                    <div class="wpu-setup-header-actions">
+                        <span class="wpu-setup-progress">
+                            <?php
+                            echo esc_html(sprintf(
+                                /* translators: 1: completed steps count, 2: total steps count */
+                                __('%1$d of %2$d steps complete', 'aisle-album'),
+                                $aisle_album_setup['completed_steps'],
+                                $aisle_album_setup['total_steps']
+                            ));
+                            ?>
+                        </span>
+                        <form method="post" action="<?php echo esc_url(admin_url('admin.php?page=' . Aisle_Album_Admin::PAGE)); ?>" class="wpu-setup-dismiss-form">
+                            <?php wp_nonce_field('aisle_album_dismiss_setup', 'aisle_album_dismiss_nonce'); ?>
+                            <input type="hidden" name="aisle_album_setup_action" value="dismiss_setup">
+                            <button type="submit" class="wpu-setup-dismiss"><?php esc_html_e('Dismiss', 'aisle-album'); ?></button>
+                        </form>
+                    </div>
+                </div>
+
+                <ol class="wpu-setup-steps">
+                    <li class="wpu-setup-step <?php echo $aisle_album_step1_done ? 'is-complete' : 'is-active'; ?>">
+                        <span class="wpu-step-badge" aria-hidden="true">
+                            <?php if ($aisle_album_step1_done): ?>
+                                <span class="dashicons dashicons-yes"></span>
+                            <?php else: ?>
+                                1
+                            <?php endif; ?>
+                        </span>
+                        <div class="wpu-step-body">
+                            <h3 class="wpu-step-title"><?php esc_html_e('Create your Upload and Gallery pages', 'aisle-album'); ?></h3>
+                            <?php if (!$aisle_album_step1_done): ?>
+                                <p class="wpu-step-desc"><?php esc_html_e('Publishes Share Wedding Photos and Wedding Photo Gallery pages pre-configured with both blocks.', 'aisle-album'); ?></p>
+                            <?php endif; ?>
+
+                            <?php if ($aisle_album_upload_page || $aisle_album_gallery_page): ?>
+                                <ul class="wpu-linked-pages">
+                                    <?php if ($aisle_album_upload_page): ?>
+                                        <li>
+                                            <strong><?php esc_html_e('Upload page:', 'aisle-album'); ?></strong>
+                                            <span><?php echo esc_html($aisle_album_upload_page['title']); ?></span>
+                                            <span class="wpu-page-actions">
+                                                <a href="<?php echo esc_url($aisle_album_upload_page['view_url']); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e('View', 'aisle-album'); ?></a>
+                                                &middot;
+                                                <a href="<?php echo esc_url($aisle_album_upload_page['edit_url']); ?>"><?php esc_html_e('Edit', 'aisle-album'); ?></a>
+                                            </span>
+                                        </li>
+                                    <?php endif; ?>
+                                    <?php if ($aisle_album_gallery_page): ?>
+                                        <li>
+                                            <strong><?php esc_html_e('Gallery page:', 'aisle-album'); ?></strong>
+                                            <span><?php echo esc_html($aisle_album_gallery_page['title']); ?></span>
+                                            <span class="wpu-page-actions">
+                                                <a href="<?php echo esc_url($aisle_album_gallery_page['view_url']); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e('View', 'aisle-album'); ?></a>
+                                                &middot;
+                                                <a href="<?php echo esc_url($aisle_album_gallery_page['edit_url']); ?>"><?php esc_html_e('Edit', 'aisle-album'); ?></a>
+                                            </span>
+                                        </li>
+                                    <?php endif; ?>
+                                </ul>
+                            <?php endif; ?>
+
+                            <div class="wpu-step-actions">
+                                <?php if (!$aisle_album_step1_done): ?>
+                                    <form method="post" action="<?php echo esc_url(admin_url('admin.php?page=' . Aisle_Album_Admin::PAGE)); ?>" class="wpu-inline-form">
+                                        <?php wp_nonce_field('aisle_album_create_starter_pages', 'aisle_album_setup_nonce'); ?>
+                                        <input type="hidden" name="aisle_album_setup_action" value="create_starter_pages">
+                                        <button type="submit" class="button button-primary"><?php esc_html_e('Create Starter Pages', 'aisle-album'); ?></button>
+                                    </form>
+                                    <a class="wpu-step-link" href="<?php echo esc_url($aisle_album_settings_url . '#aisle-album-pages'); ?>"><?php esc_html_e('Link existing pages', 'aisle-album'); ?></a>
+                                <?php else: ?>
+                                    <a class="wpu-step-link" href="<?php echo esc_url($aisle_album_settings_url . '#aisle-album-pages'); ?>"><?php esc_html_e('Change linked pages', 'aisle-album'); ?></a>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    </li>
+
+                    <li class="wpu-setup-step wpu-setup-step-row <?php echo $aisle_album_step2_done ? 'is-complete' : ($aisle_album_step1_done ? 'is-active' : ''); ?>">
+                        <div class="wpu-step-main">
+                            <span class="wpu-step-badge" aria-hidden="true">
+                                <?php if ($aisle_album_step2_done): ?>
+                                    <span class="dashicons dashicons-yes"></span>
+                                <?php else: ?>
+                                    2
+                                <?php endif; ?>
+                            </span>
+                            <div class="wpu-step-body">
+                                <h3 class="wpu-step-title"><?php esc_html_e('Review notification email and event access code', 'aisle-album'); ?></h3>
+                                <p class="wpu-step-desc">
+                                    <?php
+                                    echo esc_html(sprintf(
+                                        /* translators: 1: notification email address, 2: access code status (on/off) */
+                                        __('Notifications go to %1$s · Access code %2$s', 'aisle-album'),
+                                        $aisle_album_setup['notification_email'],
+                                        $aisle_album_setup['access_code_enabled'] ? __('on', 'aisle-album') : __('off', 'aisle-album')
+                                    ));
+                                    ?>
+                                </p>
+                            </div>
+                        </div>
+                        <a class="button wpu-step-cta" href="<?php echo esc_url($aisle_album_settings_url); ?>"><?php esc_html_e('Open Settings', 'aisle-album'); ?></a>
+                    </li>
+
+                    <li class="wpu-setup-step <?php echo $aisle_album_step3_done ? 'is-complete' : ($aisle_album_step3_ready ? 'is-active' : 'is-waiting'); ?>">
+                        <span class="wpu-step-badge" aria-hidden="true">
+                            <?php if ($aisle_album_step3_done): ?>
+                                <span class="dashicons dashicons-yes"></span>
+                            <?php else: ?>
+                                3
+                            <?php endif; ?>
+                        </span>
+                        <div class="wpu-step-body">
+                            <h3 class="wpu-step-title"><?php esc_html_e('Share your upload link with guests', 'aisle-album'); ?></h3>
+                            <?php if ($aisle_album_step3_ready): ?>
+                                <p class="wpu-step-desc"><?php esc_html_e('Send this link to wedding guests so they can upload photos and videos for review.', 'aisle-album'); ?></p>
+                                <div class="wpu-share-row">
+                                    <input type="url" class="wpu-share-url" value="<?php echo esc_url($aisle_album_upload_page['view_url']); ?>" readonly aria-label="<?php esc_attr_e('Guest upload page URL', 'aisle-album'); ?>">
+                                    <button type="button" class="button button-secondary wpu-copy-link-btn" data-copy-url="<?php echo esc_url($aisle_album_upload_page['view_url']); ?>"><?php esc_html_e('Copy Link', 'aisle-album'); ?></button>
+                                    <a class="button button-secondary" href="<?php echo esc_url($aisle_album_upload_page['view_url']); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e('View', 'aisle-album'); ?></a>
+                                    <a class="wpu-step-link" href="<?php echo esc_url($aisle_album_upload_page['edit_url']); ?>"><?php esc_html_e('Edit', 'aisle-album'); ?></a>
+                                </div>
+                            <?php else: ?>
+                                <p class="wpu-step-desc"><?php esc_html_e('Your shareable guest upload URL will appear here once the upload page is ready.', 'aisle-album'); ?></p>
+                            <?php endif; ?>
+                        </div>
+                    </li>
+                </ol>
+            </section>
+        <?php endif; ?>
+
         <?php if ($aisle_album_tab === 'rejected'): ?>
             <p><?php esc_html_e('Rejected files are kept privately, so you can still approve them. They count towards the upload limits until you delete them.', 'aisle-album'); ?></p>
         <?php endif; ?>
         <?php if (empty($aisle_album_items)): ?>
-            <p><?php echo esc_html($aisle_album_tabs[$aisle_album_tab]['empty']); ?></p>
+            <?php if (!$aisle_album_show_setup): ?>
+                <p><?php echo esc_html($aisle_album_tabs[$aisle_album_tab]['empty']); ?></p>
+            <?php endif; ?>
         <?php else: ?>
             <form method="post" action="" id="wpu-bulk-form">
                 <?php wp_nonce_field('aisle_album_bulk', 'bulk_nonce'); ?>

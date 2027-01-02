@@ -163,6 +163,36 @@
     background: #fafafb;
     color: #6b6b76;
     text-align: center;
+
+    .wedding-gallery-empty-message {
+        margin: 0;
+    }
+
+    .wedding-gallery-empty-action {
+        margin: 16px 0 0;
+    }
+
+    .wedding-gallery-upload-cta {
+        display: inline-block;
+        padding: 10px 20px;
+        border-radius: 8px;
+        background: #2271b1;
+        color: #fff;
+        font-weight: 600;
+        text-decoration: none;
+        transition: background 0.15s ease;
+
+        &:hover,
+        &:focus-visible {
+            background: #135e96;
+            color: #fff;
+        }
+
+        &:focus-visible {
+            outline: 3px solid rgba(34, 113, 177, 0.35);
+            outline-offset: 2px;
+        }
+    }
 }
 
 .wpu-video-modal {

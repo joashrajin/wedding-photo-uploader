@@ -22,6 +22,7 @@ function aisle_album_uninstall_site() {
     delete_option('aisle_album_upgrading.lock');
     delete_transient('aisle_album_notified');
     delete_transient('aisle_album_upgrade_failed');
+    delete_transient('aisle_album_activation_redirect');
     delete_post_meta_by_key('_aisle_album_unapproved');
     delete_post_meta_by_key('_aisle_album_cleaned');
     delete_post_meta_by_key('_aisle_album_move');
